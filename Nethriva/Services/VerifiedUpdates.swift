@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import CoreServices
 import Foundation
+import Security
 import SwiftUI
 
 enum UpdateValidation {
@@ -23,6 +24,11 @@ enum UpdateValidation {
               parts.path.hasPrefix("/vitalii-sharapov/Nethriva/releases/download/"),
               !parts.path.contains(".."), !parts.path.contains("%") else { return nil }
         return parts.url
+    }
+    static func releaseAsset(_ value: String, tag: String, name: String) -> URL? {
+        guard let url = assetURL(value),
+              url.path == "/vitalii-sharapov/Nethriva/releases/download/\(tag)/\(name)" else { return nil }
+        return url
     }
     static func verify(_ payload: Data, signature: Data, publicKey: Data) throws -> UpdateManifest {
         guard payload.count < 64 * 1024, signature.count == 64,
@@ -50,8 +56,36 @@ struct UpdateManifest: Codable, Equatable {
     }
 }
 
+struct GitHubUpdateRelease: Decodable {
+    struct Asset: Decodable {
+        let name: String
+        let browser_download_url: String
+    }
+
+    let tag_name: String
+    let draft: Bool
+    let prerelease: Bool
+    let assets: [Asset]
+
+    func assetURL(named name: String) -> URL? {
+        guard let asset = assets.first(where: { $0.name == name }) else { return nil }
+        return UpdateValidation.releaseAsset(asset.browser_download_url, tag: tag_name, name: name)
+    }
+
+    func matchingAsset(in manifest: UpdateManifest, architecture: String) throws -> UpdateManifest.Asset {
+        guard UpdateValidation.version(manifest.version) == UpdateValidation.version(tag_name) else { throw UpdateError.manifest }
+        guard let asset = manifest.assets.first(where: { $0.architecture == architecture })
+                  ?? manifest.assets.first(where: { $0.architecture == "universal" }) else { throw UpdateError.architecture }
+        let version = manifest.version.hasPrefix("v") ? String(manifest.version.dropFirst()) : manifest.version
+        let name = "Nethriva-\(version)-macOS-\(asset.architecture).zip"
+        guard assetURL(named: name)?.absoluteString == asset.url else { throw UpdateError.manifest }
+        return asset
+    }
+}
+
 enum UpdateError: LocalizedError {
-    case signature, manifest, transport, checksum, notConfigured
+    case signature, manifest, transport, checksum, notConfigured, unsignedRelease, architecture
+    case installLocation, invalidApp, unsupportedMacOS, installedAppChanged, replacement
     var errorDescription: String? {
         switch self {
         case .signature: "The update manifest signature could not be verified. Nothing was installed."
@@ -59,6 +93,13 @@ enum UpdateError: LocalizedError {
         case .transport: "Could not retrieve the update securely. Open the official releases page to check manually."
         case .checksum: "The download does not match its signed checksum or size. It was discarded."
         case .notConfigured: "This build has no publisher update-verification key. Verified downloads are disabled; use the official releases page."
+        case .unsignedRelease: "This GitHub release has no publisher-signed update files. Use the official releases page for manual installation."
+        case .architecture: "This release has no verified archive for this Mac."
+        case .installLocation: "Install Nethriva in a writable Applications folder before using in-app installation. You can also save the verified ZIP."
+        case .invalidApp: "The archive does not contain a valid signed Nethriva app for this version and Mac."
+        case .unsupportedMacOS: "This update requires a newer version of macOS."
+        case .installedAppChanged: "The installed app changed while the update was prepared. Reopen Nethriva and check again."
+        case .replacement: "macOS could not replace Nethriva. You can save the verified ZIP and install it manually."
         }
     }
 }
@@ -71,17 +112,141 @@ enum UpdateArchiveWriter {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {
             try handle.write(contentsOf: data); try handle.synchronize(); try handle.close()
-            // Byte-stream downloads do not reliably acquire quarantine automatically.
-            // Set it explicitly; a download must not bypass the user's normal launch approval.
-            let quarantine: [String: Any] = [kLSQuarantineAgentNameKey as String: "Nethriva",
-                kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload,
-                kLSQuarantineDataURLKey as String: source,
-                kLSQuarantineOriginURLKey as String: UpdateValidation.releasesURL]
-            try (destination as NSURL).setResourceValue(quarantine, forKey: .quarantinePropertiesKey)
+            try quarantine(destination, source: source)
         } catch {
             try? handle.close(); try? FileManager.default.removeItem(at: destination)
             throw UpdateError.transport
         }
+    }
+
+    static func quarantine(_ destination: URL, source: URL) throws {
+        let properties: [String: Any] = [
+            kLSQuarantineAgentNameKey as String: "Nethriva",
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload,
+            kLSQuarantineDataURLKey as String: source,
+            kLSQuarantineOriginURLKey as String: UpdateValidation.releasesURL
+        ]
+        try (destination as NSURL).setResourceValue(properties, forKey: .quarantinePropertiesKey)
+    }
+}
+
+/// Staging next to the installed bundle makes replacement a single filesystem operation.
+final class PreparedAppUpdate {
+    private let target: URL
+    private let installedIdentity: FileIdentity
+    private let staging: URL
+    private let replacement: URL
+    private var keepBackup = false
+
+    private struct FileIdentity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+        }
+    }
+
+    init(archive: Data, source: URL, target: URL, bundleID: String, installedVersion: String, version: String) throws {
+        let fm = FileManager.default
+        guard target.pathExtension == "app", !target.pathComponents.contains("AppTranslocation"),
+              let installedIdentity = FileIdentity(target) else { throw UpdateError.installLocation }
+        guard let installed = Bundle(url: target), installed.bundleIdentifier == bundleID,
+              installed.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == installedVersion,
+              UpdateValidation.newer(version, than: installedVersion) else { throw UpdateError.installedAppChanged }
+        let parent = target.deletingLastPathComponent()
+        let staging = parent.appendingPathComponent(".Nethriva-update-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw UpdateError.installLocation
+        }
+        let zip = staging.appendingPathComponent("update.zip")
+        let extracted = staging.appendingPathComponent("extracted", isDirectory: true)
+        let replacement = extracted.appendingPathComponent("Nethriva.app", isDirectory: true)
+        do {
+            try UpdateArchiveWriter.write(archive, to: zip, source: source)
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", zip.path, extracted.path]
+            unzip.standardOutput = FileHandle.nullDevice
+            unzip.standardError = FileHandle.nullDevice
+            try unzip.run()
+            unzip.waitUntilExit()
+            guard unzip.terminationStatus == 0, FileIdentity(replacement) != nil,
+                  let app = Bundle(url: replacement), app.bundleIdentifier == bundleID,
+                  let actual = app.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  UpdateValidation.version(actual) == UpdateValidation.version(version),
+                  app.executableArchitectures?.contains(NSNumber(value: Self.localArchitecture)) == true else { throw UpdateError.invalidApp }
+            if let minimum = app.object(forInfoDictionaryKey: "LSMinimumSystemVersion") as? String {
+                let normalized = minimum.split(separator: ".").count == 2 ? minimum + ".0" : minimum
+                guard let version = UpdateValidation.version(normalized) else { throw UpdateError.invalidApp }
+                let required = OperatingSystemVersion(majorVersion: version[0], minorVersion: version[1], patchVersion: version[2])
+                guard ProcessInfo.processInfo.isOperatingSystemAtLeast(required) else { throw UpdateError.unsupportedMacOS }
+            }
+            let candidate = try Self.signedCode(at: replacement)
+            let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+            guard SecStaticCodeCheckValidity(candidate, flags, nil) == errSecSuccess else { throw UpdateError.invalidApp }
+            if let team = try Self.teamIdentifier(Self.signedCode(at: target)),
+               try Self.teamIdentifier(candidate) != team { throw UpdateError.invalidApp }
+            try UpdateArchiveWriter.quarantine(replacement, source: source)
+            try fm.removeItem(at: zip)
+        } catch {
+            try? fm.removeItem(at: staging)
+            throw error
+        }
+        self.target = target
+        self.installedIdentity = installedIdentity
+        self.staging = staging
+        self.replacement = replacement
+    }
+
+    func install() throws {
+        guard FileIdentity(target) == installedIdentity else { throw UpdateError.installedAppChanged }
+        guard renameatx_np(AT_FDCWD, replacement.path, AT_FDCWD, target.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw UpdateError.replacement
+        }
+        keepBackup = true
+    }
+
+    func trashPreviousVersion() {
+        guard keepBackup else { return }
+        // Leave the previous bundle at the staging path if Trash is unavailable.
+        do {
+            try FileManager.default.trashItem(at: replacement, resultingItemURL: nil)
+            keepBackup = false
+            try FileManager.default.removeItem(at: staging)
+        } catch {}
+    }
+
+    deinit {
+        if !keepBackup { try? FileManager.default.removeItem(at: staging) }
+    }
+
+    private static var localArchitecture: cpu_type_t {
+        #if arch(arm64)
+        CPU_TYPE_ARM64
+        #else
+        CPU_TYPE_X86_64
+        #endif
+    }
+
+    private static func signedCode(at url: URL) throws -> SecStaticCode {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess,
+              let code else { throw UpdateError.invalidApp }
+        return code
+    }
+
+    private static func teamIdentifier(_ code: SecStaticCode) throws -> String? {
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else {
+            throw UpdateError.invalidApp
+        }
+        return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
     }
 }
 
@@ -89,12 +254,11 @@ enum UpdateArchiveWriter {
 final class UpdateTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let url = request.url
         let hosts = ["release-assets.githubusercontent.com", "objects.githubusercontent.com", "github.com"]
-        guard url?.scheme == "https", let host = url?.host, hosts.contains(host), url?.user == nil, url?.password == nil,
+        guard let url = request.url, url.scheme == "https", let host = url.host, hosts.contains(host),
+              url.port == nil, url.user == nil, url.password == nil,
               request.httpMethod == "GET" else { completionHandler(nil); return }
-        var safe = URLRequest(url: url!); safe.httpMethod = "GET"
-        completionHandler(safe)
+        completionHandler(URLRequest(url: url))
     }
     func fetch(_ url: URL, limit: Int) async throws -> Data {
         guard url == UpdateValidation.apiURL || UpdateValidation.assetURL(url.absoluteString) != nil else { throw UpdateError.transport }
@@ -104,10 +268,16 @@ final class UpdateTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendab
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
-            let (bytes, response) = try await session.bytes(from: url)
+            var request = URLRequest(url: url)
+            if url == UpdateValidation.apiURL {
+                request.setValue("Nethriva", forHTTPHeaderField: "User-Agent")
+                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            }
+            let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   response.expectedContentLength <= Int64(limit) else { throw UpdateError.transport }
             var data = Data()
+            if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
             for try await byte in bytes {
                 try Task.checkCancellation()
                 guard data.count < limit else { throw UpdateError.transport }
@@ -121,88 +291,200 @@ final class UpdateTransport: NSObject, URLSessionTaskDelegate, @unchecked Sendab
 
 @MainActor
 final class VerifiedUpdates: ObservableObject {
-    @Published var status = "Updates are checked only when you choose Check. No automatic installation."
-    @Published var busy = false
-    @Published var asset: UpdateManifest.Asset?
+    @Published private(set) var status = "Check GitHub for a newer stable release."
+    @Published private(set) var busy = false
+    @Published private(set) var offeredVersion: String?
+    @Published private(set) var canDownload = false
+    @Published private(set) var readyToInstall = false
+
+    private var asset: UpdateManifest.Asset?
+    private var prepared: PreparedAppUpdate?
     private var work: Task<Void, Never>?
     private var generation = UUID()
     private let publicKey: Data?
-    private let installed: String
+    let installed: String
+    private let bundleID: String?
+    private let appURL: URL
+    let supportsInstallation = !NethrivaDataProfile.isDevelopment && !NethrivaDataProfile.isTesting
+
     init(bundle: Bundle = .main) {
         publicKey = (bundle.object(forInfoDictionaryKey: "NethrivaUpdatePublicKey") as? String).flatMap { Data(base64Encoded: $0) }
         installed = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        bundleID = bundle.bundleIdentifier
+        appURL = bundle.bundleURL
     }
+
     func check() {
-        guard !busy else { return }
-        busy = true; asset = nil; status = "Checking the official GitHub release…"
-        let generation = generation
-        work = Task {
-            defer { if self.generation == generation { busy = false } }
-            do {
-                let transport = UpdateTransport()
-                let data = try await transport.fetch(UpdateValidation.apiURL, limit: 1024 * 1024)
-                guard let release = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      release["draft"] as? Bool == false, release["prerelease"] as? Bool == false,
-                      let version = release["tag_name"] as? String, UpdateValidation.version(version) != nil else { throw UpdateError.manifest }
-                guard UpdateValidation.newer(version, than: installed) else { status = "No newer stable release than \(installed) was found."; return }
-                guard let publicKey, publicKey.count == 32 else { throw UpdateError.notConfigured }
-                let assets = release["assets"] as? [[String: Any]] ?? []
-                func url(_ name: String) throws -> URL {
-                    guard let value = assets.first(where: { $0["name"] as? String == name })?["browser_download_url"] as? String,
-                          let url = UpdateValidation.assetURL(value) else { throw UpdateError.manifest }
-                    return url
-                }
-                let manifest = try await transport.fetch(url("Nethriva-update.json"), limit: 64 * 1024)
-                let signature = try await transport.fetch(url("Nethriva-update.sig"), limit: 64)
-                let signed = try UpdateValidation.verify(manifest, signature: signature, publicKey: publicKey)
-                guard UpdateValidation.version(signed.version) == UpdateValidation.version(version), UpdateValidation.newer(signed.version, than: installed),
-                      let asset = signed.assets.first(where: { $0.architecture == RDPRuntimeArchitecture.current }) ?? signed.assets.first(where: { $0.architecture == "universal" }) else { throw UpdateError.manifest }
-                try Task.checkCancellation(); guard self.generation == generation else { return }
-                self.asset = asset; status = "Verified release \(signed.version) is available. Download is optional; installation is manual."
-            } catch { if self.generation == generation, !Task.isCancelled { status = error.localizedDescription } }
+        guard !busy, !readyToInstall else { return }
+        asset = nil
+        canDownload = false
+        offeredVersion = nil
+        perform("Checking GitHub for updates…") {
+            let transport = UpdateTransport()
+            let data = try await transport.fetch(UpdateValidation.apiURL, limit: 1024 * 1024)
+            try Task.checkCancellation()
+            let release = try JSONDecoder().decode(GitHubUpdateRelease.self, from: data)
+            guard !release.draft, !release.prerelease, UpdateValidation.version(release.tag_name) != nil else { throw UpdateError.manifest }
+            guard UpdateValidation.newer(release.tag_name, than: self.installed) else {
+                self.status = "Nethriva \(self.installed) is up to date."
+                return
+            }
+            self.offeredVersion = release.tag_name
+            guard let publicKey = self.publicKey, publicKey.count == 32 else { throw UpdateError.notConfigured }
+            guard let manifestURL = release.assetURL(named: "Nethriva-update.json"),
+                  let signatureURL = release.assetURL(named: "Nethriva-update.sig") else { throw UpdateError.unsignedRelease }
+            async let manifest = transport.fetch(manifestURL, limit: 64 * 1024)
+            async let signature = transport.fetch(signatureURL, limit: 64)
+            let signed = try await UpdateValidation.verify(manifest, signature: signature, publicKey: publicKey)
+            try Task.checkCancellation()
+            self.asset = try release.matchingAsset(in: signed, architecture: RDPRuntimeArchitecture.current)
+            self.canDownload = true
+            self.status = "A verified update is available."
         }
     }
-    func download() {
-        guard !busy, let asset, let url = UpdateValidation.assetURL(asset.url) else { return }
-        let panel = NSSavePanel(); panel.nameFieldStringValue = url.lastPathComponent
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        // Avoid replacing an existing archive, even if NSSavePanel offered replacement.
-        guard !FileManager.default.fileExists(atPath: destination.path) else { status = "Choose a new filename; existing files will not be overwritten."; return }
-        busy = true; status = "Downloading and checking the signed checksum…"
-        let generation = generation
-        work = Task {
-            defer { if self.generation == generation { busy = false } }
-            do {
-                let data = try await UpdateTransport().fetch(url, limit: asset.size)
-                try Task.checkCancellation(); guard self.generation == generation else { return }
-                let digest = try await BackgroundWork.run { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-                guard data.count == asset.size, digest == asset.sha256 else { throw UpdateError.checksum }
-                try await BackgroundWork.run {
-                    try UpdateArchiveWriter.write(data, to: destination, source: url)
-                }
-                try Task.checkCancellation(); guard self.generation == generation else { return }
-                status = "Verified archive saved. Extract it and replace Nethriva manually. This does not provide Apple notarization; macOS security checks still apply."
+
+    func download(prepareInstallation: Bool) {
+        guard !busy, !readyToInstall, let asset, let version = offeredVersion,
+              let url = UpdateValidation.assetURL(asset.url), let bundleID,
+              !prepareInstallation || supportsInstallation else { return }
+        var destination: URL?
+        if !prepareInstallation {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = url.lastPathComponent
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let path = panel.url, !busy, self.asset == asset else { return }
+            guard !FileManager.default.fileExists(atPath: path.path) else {
+                status = "Choose a new filename. Existing files are kept."
+                return
+            }
+            destination = path
+        }
+        let appURL = appURL
+        let installed = installed
+        perform("Downloading and verifying the update…") {
+            let data = try await UpdateTransport().fetch(url, limit: asset.size)
+            try Task.checkCancellation()
+            try await BackgroundWork.run { try Self.verifyArchive(data, asset: asset) }
+            try Task.checkCancellation()
+            if let destination {
+                try await BackgroundWork.run { try UpdateArchiveWriter.write(data, to: destination, source: url) }
+                try Task.checkCancellation()
+                self.status = "Verified ZIP saved."
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
-            } catch { if self.generation == generation, !Task.isCancelled { status = error.localizedDescription } }
+            } else {
+                self.status = "Checking the downloaded app…"
+                let update = try await BackgroundWork.run {
+                    try PreparedAppUpdate(archive: data, source: url, target: appURL, bundleID: bundleID,
+                                          installedVersion: installed, version: version)
+                }
+                try Task.checkCancellation()
+                self.prepared = update
+                self.readyToInstall = true
+                self.status = "Update ready to install."
+            }
         }
     }
-    func cancel() { generation = UUID(); work?.cancel(); work = nil; busy = false; asset = nil; status = "Update check cancelled." }
+
+    nonisolated static func verifyArchive(_ data: Data, asset: UpdateManifest.Asset) throws {
+        guard data.count == asset.size,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == asset.sha256 else { throw UpdateError.checksum }
+    }
+
+    func install(workspaceIsIdle: () -> Bool) {
+        guard !busy, let prepared, let bundleID else { return }
+        guard workspaceIsIdle() else {
+            status = "Close open sessions, stop active tunnels, and finish remote editor work before installing."
+            return
+        }
+        let thisProcess = ProcessInfo.processInfo.processIdentifier
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains(where: {
+            $0.processIdentifier != thisProcess && $0.bundleURL?.standardizedFileURL == appURL.standardizedFileURL
+        }) else {
+            status = "Quit any other copy of this Nethriva installation before updating."
+            return
+        }
+        do {
+            try prepared.install()
+            prepared.trashPreviousVersion()
+            self.prepared = nil
+            readyToInstall = false
+            canDownload = false
+            status = "Update installed. Open Nethriva again to use the new version."
+            NSApp.terminate(nil)
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    private func perform(_ message: String, operation: @escaping @MainActor () async throws -> Void) {
+        busy = true
+        status = message
+        let generation = generation
+        work = Task {
+            defer {
+                if self.generation == generation {
+                    busy = false
+                    work = nil
+                }
+            }
+            do { try await operation() }
+            catch {
+                if self.generation == generation, !Task.isCancelled { status = error.localizedDescription }
+            }
+        }
+    }
+
+    func cancel() {
+        guard busy || readyToInstall else { return }
+        generation = UUID()
+        work?.cancel()
+        work = nil
+        prepared = nil
+        readyToInstall = false
+        busy = false
+        status = "Update cancelled."
+    }
 }
 
 struct VerifiedUpdatesView: View {
-    @StateObject private var updates = VerifiedUpdates()
+    @ObservedObject var updates: VerifiedUpdates
+    let workspaceIsIdle: () -> Bool
+    @State private var confirmInstall = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Nethriva Updates").font(.title2)
-            Text(updates.status).textSelection(.enabled)
-            Text("Verified downloads require a publisher-signed Ed25519 manifest and its public key in this build. They do not bypass Gatekeeper, remove quarantine, change credentials or install automatically.").font(.caption).foregroundStyle(.secondary)
+            Text("Nethriva \(updates.installed)").font(.title2)
+            if let version = updates.offeredVersion { Text("Latest release \(version)").font(.headline) }
+            Text(updates.status).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             HStack {
-                Button("Check") { updates.check() }.disabled(updates.busy)
-                Button("Download Verified ZIP…") { updates.download() }.disabled(updates.busy || updates.asset == nil)
-                if updates.busy { ProgressView().controlSize(.small); Button("Cancel") { updates.cancel() } }
+                if updates.readyToInstall {
+                    Button("Install & Quit…") { confirmInstall = true }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check for Updates") { updates.check() }.disabled(updates.busy)
+                    if updates.canDownload {
+                        if updates.supportsInstallation {
+                            Button("Download Update") { updates.download(prepareInstallation: true) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(updates.busy)
+                        }
+                        Button("Save Verified ZIP…") { updates.download(prepareInstallation: false) }.disabled(updates.busy)
+                    }
+                }
+                if updates.busy { ProgressView().controlSize(.small) }
+                if updates.busy || updates.readyToInstall { Button("Cancel") { updates.cancel() } }
+                Spacer()
                 Link("Official Releases", destination: UpdateValidation.releasesURL)
             }
-        }.padding(24).frame(width: 620).onDisappear { updates.cancel() }
+        }
+        .padding(24)
+        .frame(width: 650)
+        .onDisappear { updates.cancel() }
+        .confirmationDialog("Install the downloaded update?", isPresented: $confirmInstall, titleVisibility: .visible) {
+            Button("Install & Quit") { updates.install(workspaceIsIdle: workspaceIsIdle) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nethriva will replace its app bundle and quit. Open it again to finish the update. macOS may ask you to approve the new version.")
+        }
     }
 }

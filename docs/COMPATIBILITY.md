@@ -24,7 +24,7 @@ Hosted publication follow-up: the macOS 26 arm64 Debug job passes. Earlier full 
 | SSH/SFTP | macOS OpenSSH authentication; structured SFTP v3 over the SSH subsystem. Real local system SFTP-server transfers tested; remote version acceptance tracked separately |
 | Telnet | RFC-style option negotiation over TCP, including echo, terminal type, suppress-go-ahead, and window size |
 | Serial | macOS `/dev/cu.*` adapters with configurable baud rate, framing, flow control, and local echo; test against the specific USB console cable and target device |
-| RDP | FreeRDP 3.33.1 with Windows NLA, dynamic resolution, clipboard, and file transfer |
+| RDP | FreeRDP 3.34.2 with Windows NLA, dynamic resolution, clipboard, and file transfer |
 | VNC | Bundled noVNC 1.7.0; TCP, TCP+SSH, WSS or system-validated TLS-wrapped TCP; synthetic local RFB 3.8 handshake and Ctrl+Alt+Del tested; broader live transport acceptance pending |
 | SPICE | Bundled SPICE HTML5; native TCP or WSS; WebKit module loading tested; guest interaction not yet validated |
 

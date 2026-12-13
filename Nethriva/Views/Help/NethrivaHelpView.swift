@@ -4,6 +4,7 @@ import WebKit
 
 enum NethrivaWindow {
     static let help = "nethriva-help"
+    static let updates = "verified-updates"
 }
 
 enum NethrivaLinks {
@@ -87,6 +88,7 @@ private struct NethrivaHelpWebView: NSViewRepresentable {
 
 struct NethrivaHelpCommands: Commands {
     @Environment(\.openWindow) private var openWindow
+    let checkForUpdates: () -> Void
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
@@ -97,7 +99,7 @@ struct NethrivaHelpCommands: Commands {
 
             Divider()
 
-            Button("Check for Updates…") { openWindow(id: "verified-updates") }
+            Button("Check for Updates…", action: checkForUpdates)
 
             Button("Support Nethriva on Ko-fi…") {
                 NSWorkspace.shared.open(NethrivaLinks.koFi)

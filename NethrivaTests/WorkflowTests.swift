@@ -4,6 +4,41 @@ import XCTest
 @testable import Nethriva
 
 final class WorkflowTests: XCTestCase {
+    @MainActor func testWorkspacePreferencesDefaultAndPersist() {
+        let suite = "WorkspaceAppearanceTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.sessionTabPosition, .top)
+        XCTAssertEqual(settings.appearance, .system)
+        XCTAssertNil(settings.appearance.nativeAppearance)
+        settings.sessionTabPosition = .right
+        settings.appearance = .dark
+        let restored = AppSettings(defaults: defaults)
+        XCTAssertEqual(restored.sessionTabPosition, .right)
+        XCTAssertEqual(restored.appearance.nativeAppearance?.name, .darkAqua)
+        XCTAssertEqual(AppAppearance.light.nativeAppearance?.name, .aqua)
+    }
+
+    @MainActor func testRDPOptionsFollowLiveSessionLifetime() {
+        let connection = RemoteConnection(name: "Synthetic RDP", kind: .rdp, host: "rdp.example.invalid")
+        let firstController = RDPSessionController(connection: connection)
+        let secondController = RDPSessionController(connection: connection)
+        let first = SessionLifetime()
+        let second = SessionLifetime()
+        first.showRDPOptions(RDPSessionOptions(controller: firstController, connection: connection, recoveryPending: .constant(false)))
+        second.showRDPOptions(RDPSessionOptions(controller: secondController, connection: connection, recoveryPending: .constant(false)))
+
+        first.clearRDPOptions(for: secondController)
+        XCTAssertTrue(first.rdpOptions?.controller === firstController)
+        XCTAssertTrue(second.rdpOptions?.controller === secondController)
+
+        first.close()
+        first.showRDPOptions(RDPSessionOptions(controller: firstController, connection: connection, recoveryPending: .constant(false)))
+        XCTAssertNil(first.rdpOptions)
+        XCTAssertTrue(second.rdpOptions?.controller === secondController)
+    }
+
     func testJumpHostChainsPreserveOrderAndValidatePorts() throws {
         XCTAssertEqual(try SSHJumpChain.validate("admin@bastion.example.invalid:2222,inner,[2001:db8::1]:22"), ["admin@bastion.example.invalid:2222", "inner", "[2001:db8::1]:22"])
         XCTAssertEqual(try SSHJumpChain.validate(""), [])
@@ -292,19 +327,74 @@ final class WorkflowTests: XCTestCase {
         XCTAssertTrue(model.error?.contains("verify the remote file") == true)
         model.close(); XCTAssertEqual(model.text, "")
     }
+    @MainActor func testFullScreenWorkspaceKeepsControlsInsideNativeContentArea() async throws {
+        let suite = "FullScreenWorkspaceTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(store: UserDefaultsConnectionStore(defaults: defaults, storageKey: "connections"),
+                             groupStore: UserDefaultsConnectionGroupStore(defaults: defaults))
+        let settings = AppSettings(defaults: defaults), store = SessionSurfaceStore(), recovery = SessionRecovery()
+        let counter = SurfaceCounter()
+        store.surfaceFactory = { _ in AnyView(SyntheticNativeSurface(counter: counter)) }
+        store.configure(state: state, settings: settings, recovery: recovery, editors: RemoteFileEditors())
+        state.open(.localShell)
+        store.sync()
+        let id = try XCTUnwrap(state.selectedTabID)
+        func workspace(fullScreen: Bool, sidebarVisible: Bool) -> some View {
+            SessionWorkspaceView(sidebarVisible: sidebarVisible, showSidebar: {}, isFullScreen: fullScreen,
+                                 toggleFullScreen: {}, checkForUpdates: {})
+                .environmentObject(state).environmentObject(settings).environmentObject(store).environmentObject(recovery)
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { store.close(id); window.contentView = nil; window.close() }
+        let hostingView = NSHostingView(rootView: workspace(fullScreen: false, sidebarVisible: true))
+        let titleBarInset: CGFloat = 40
+        window.contentView = hostingView
+        let surface = try XCTUnwrap(store.entries[id]?.view)
+        for (fullScreen, sidebarVisible, nativeInset) in [
+            (false, true, titleBarInset),
+            (false, false, titleBarInset),
+            (true, false, titleBarInset),
+            (true, false, 0),
+            (true, true, 0),
+            (false, true, titleBarInset)
+        ] {
+            hostingView.rootView = workspace(fullScreen: fullScreen, sidebarVisible: sidebarVisible)
+            hostingView.additionalSafeAreaInsets.top = nativeInset
+            let expectedTop = nativeInset + SessionTabBar.rowHeight
+            var spaceAboveSession: CGFloat = 0
+            for _ in 0..<20 {
+                window.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(25))
+                let container = try XCTUnwrap(window.contentView)
+                spaceAboveSession = container.bounds.maxY - surface.frame.maxY
+                if abs(spaceAboveSession - expectedTop) <= 1 { break }
+            }
+            XCTAssertEqual(spaceAboveSession, expectedTop, accuracy: 1)
+            XCTAssertTrue(store.entries[id]?.view === surface)
+        }
+        XCTAssertEqual(counter.makes, 1)
+        XCTAssertEqual(counter.dismantles, 0)
+    }
+
     @MainActor func testWorkspaceMarkersTrackSplitFramesAndInactiveVisibility() async throws {
         let suite = "WorkspaceTests." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(store: UserDefaultsConnectionStore(defaults: defaults, storageKey: "connections"), groupStore: UserDefaultsConnectionGroupStore(defaults: defaults))
         let store = SessionSurfaceStore(), recovery = SessionRecovery(), counter = SurfaceCounter()
+        let settings = AppSettings(defaults: defaults)
         store.surfaceFactory = { _ in AnyView(SyntheticNativeSurface(counter: counter)) }
-        store.configure(state: state, settings: AppSettings(defaults: defaults), recovery: recovery, editors: RemoteFileEditors())
+        store.configure(state: state, settings: settings, recovery: recovery, editors: RemoteFileEditors())
         state.open(.localShell); state.open(.localShell); store.sync()
         let ids = state.tabs.map(\.id)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { for id in ids { store.close(id) }; window.contentView = nil; window.close() }
-        window.contentView = NSHostingView(rootView: SessionWorkspaceView().environmentObject(state).environmentObject(recovery).environmentObject(store))
+        window.contentView = NSHostingView(rootView: SessionWorkspaceView(sidebarVisible: true, showSidebar: {},
+            isFullScreen: false, toggleFullScreen: {}, checkForUpdates: {}).environmentObject(state).environmentObject(settings)
+            .environmentObject(recovery).environmentObject(store))
         window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         let first = try XCTUnwrap(store.entries[ids[0]]?.view), second = try XCTUnwrap(store.entries[ids[1]]?.view)
@@ -325,14 +415,42 @@ final class WorkflowTests: XCTestCase {
         state.layout.showSingle(ids[1]); state.selectedTabID = ids[1]; store.sync()
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(first.isHidden); XCTAssertFalse(second.isHidden); XCTAssertEqual(counter.makes, 2)
+        var frames: [SessionTabPosition: CGRect] = [:]
+        let top = second.frame
+        XCTAssertEqual(try XCTUnwrap(window.contentView).bounds.height - top.height,
+                       SessionTabBar.rowHeight, accuracy: 1)
+        let positions: [(SessionTabPosition, (CGRect) -> Bool)] = [
+            (.bottom, { abs(abs($0.minY - top.minY) - SessionTabBar.rowHeight) <= 1 }),
+            (.left, { abs($0.minX - top.minX - 184) <= 1 && abs(top.width - $0.width - 184) <= 1 }),
+            (.right, { abs($0.minX - top.minX) <= 1 && abs(top.width - $0.width - 184) <= 1 })
+        ]
+        for (position, isPlaced) in positions {
+            settings.sessionTabPosition = position
+            for _ in 0..<20 {
+                window.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(25))
+                if isPlaced(second.frame) { break }
+            }
+            frames[position] = second.frame
+            XCTAssertTrue(isPlaced(second.frame), "The live view did not reach the \(position.title) layout: \(second.frame)")
+            XCTAssertTrue(store.entries[ids[1]]?.view === second)
+            XCTAssertEqual(counter.makes, 2)
+            XCTAssertEqual(counter.dismantles, 0)
+        }
+        let bottom = try XCTUnwrap(frames[.bottom])
+        let left = try XCTUnwrap(frames[.left]), right = try XCTUnwrap(frames[.right])
+        XCTAssertEqual(abs(bottom.minY - top.minY), SessionTabBar.rowHeight, accuracy: 1)
+        XCTAssertEqual(left.minX - right.minX, 184, accuracy: 1)
+        XCTAssertEqual(top.width - left.width, 184, accuracy: 1)
     }
     @MainActor func testFourNativePanesHaveWorkingDividersAndRestoreAfterRDP() async throws {
         let suite = "FourPaneTests." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(store: UserDefaultsConnectionStore(defaults: defaults, storageKey: "connections"), groupStore: UserDefaultsConnectionGroupStore(defaults: defaults))
         let store = SessionSurfaceStore(), recovery = SessionRecovery(), counter = SurfaceCounter()
+        let settings = AppSettings(defaults: defaults)
         store.surfaceFactory = { _ in AnyView(SyntheticNativeSurface(counter: counter)) }
-        store.configure(state: state, settings: AppSettings(defaults: defaults), recovery: recovery, editors: RemoteFileEditors())
+        store.configure(state: state, settings: settings, recovery: recovery, editors: RemoteFileEditors())
         let ssh = RemoteConnection(name: "Synthetic SSH", kind: .ssh, host: "host.example.invalid")
         for _ in 0..<4 { state.open(ssh) }
         let ids = state.tabs.map(\.id)
@@ -343,7 +461,9 @@ final class WorkflowTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 750), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { state.tabs.map(\.id).forEach { store.close($0) }; window.contentView = nil; window.close() }
-        window.contentView = NSHostingView(rootView: SessionWorkspaceView().environmentObject(state).environmentObject(recovery).environmentObject(store))
+        window.contentView = NSHostingView(rootView: SessionWorkspaceView(sidebarVisible: true, showSidebar: {},
+            isFullScreen: false, toggleFullScreen: {}, checkForUpdates: {}).environmentObject(state).environmentObject(settings)
+            .environmentObject(recovery).environmentObject(store))
         window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(250))
         let views = try ids.map { try XCTUnwrap(store.entries[$0]?.view) }

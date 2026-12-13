@@ -24,7 +24,8 @@ Nethriva is a free, open-source, native macOS connection manager for local termi
 
 - Public repository: <https://github.com/vitalii-sharapov/Nethriva>
 - License: Apache License 2.0
-- Current project version: 0.13.1 (build 31)
+- Current source: 0.14.0 (build 32)
+- Latest published release: [0.14.0 (build 32)](releases/0.14.0.md)
 - Minimum macOS version: macOS 14
 - Current bundled RDP architecture: Apple silicon
 - GitHub Sponsors: <https://github.com/sponsors/vitalii-sharapov>
@@ -39,6 +40,8 @@ Nethriva is the only public product identity and must be used consistently in al
 ### Workspace and connections
 
 - Native resizable macOS window with a hideable connection sidebar
+- Native full screen keeps session switching available. The sidebar starts hidden with **Show Sidebar** before the tabs. When it opens, **Hide Sidebar** appears next to its search field. Exiting full screen restores the sidebar's prior visibility.
+- Settings persist tab placement (Top by default, Bottom, Left, Right) and appearance (Follow System by default, Light, Dark).
 - Compact title bar, session tabs, and RDP controls to preserve desktop space
 - Persistent nested groups, favorites, and saved SSH/Telnet/Serial/RDP connections
 - Search by name, host/IP, group path, or port; create, edit, quick-rename, duplicate, multi-select, drag-and-drop move, favorite, and delete actions
@@ -85,7 +88,7 @@ Nethriva is the only public product identity and must be used consistently in al
 
 ### Embedded RDP
 
-- FreeRDP 3.33.1 with an in-process native Cocoa bridge and OpenSSL 4.1.0
+- FreeRDP 3.34.2 with an in-process native Cocoa bridge and OpenSSL 4.1.1
 - RDP desktops rendered inside Nethriva tabs
 - NLA by default with TLS 1.2 minimum, system certificate/hostname verification, and domain-qualified usernames
 - Optional save-on-success checkbox in the RDP authentication prompt; passwords go to Keychain and usernames/domains to connection metadata

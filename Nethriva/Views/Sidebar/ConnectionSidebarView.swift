@@ -8,6 +8,7 @@ struct ConnectionSidebarView: View {
     @EnvironmentObject private var appState: AppState
     let onNewConnection: (String?) -> Void
     let onEditConnection: (RemoteConnection) -> Void
+    let onHideSidebar: (() -> Void)?
 
     @State private var isPresentingNewGroup = false
     @State private var newGroupName = ""
@@ -107,24 +108,32 @@ struct ConnectionSidebarView: View {
         .navigationTitle("Nethriva")
         .safeAreaInset(edge: .top) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search name or IP address", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .focused($isSearchFocused)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search name or IP address", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .focused($isSearchFocused)
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
+                }
+                .padding(8)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                if let onHideSidebar {
+                    Button("Hide Sidebar", systemImage: "sidebar.left", action: onHideSidebar)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Hide Sidebar")
                 }
             }
-            .padding(8)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(.bar)

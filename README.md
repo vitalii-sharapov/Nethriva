@@ -4,11 +4,11 @@
 
 Nethriva is an open-source native macOS connection manager for local terminal, SSH, Telnet, Serial, SFTP, RDP, and virtual-machine consoles. It uses a SwiftUI application shell with AppKit-hosted terminal and remote-desktop surfaces, keeps multiple live sessions organized in tabs, and stores saved credentials in macOS Keychain.
 
-Nethriva **0.13.1 (build 31)** updates VMware console certificate verification. Download the Apple silicon DMG or ZIP from [v0.13.1](https://github.com/vitalii-sharapov/Nethriva/releases/tag/v0.13.1). Both have SHA-256 checksum files. The app is locally signed and has no Apple notarization. See the [release notes](docs/releases/0.13.1.md).
+Nethriva **0.14.0 (build 32)** keeps tabs visible in full screen, lets you place them on any edge, and adds appearance settings and a compact RDP menu. See the [release notes](docs/releases/0.14.0.md) and [GitHub downloads and checksums](https://github.com/vitalii-sharapov/Nethriva/releases/tag/v0.14.0). The app is locally signed and has no Apple notarization.
 
 See the [compatibility guide](docs/COMPATIBILITY.md) for platform coverage and known limitations.
 
-**[Download the Mac app — Apple silicon DMG](https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.13.1/Nethriva-0.13.1-macOS-arm64.dmg)** · [ZIP](https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.13.1/Nethriva-0.13.1-macOS-arm64.zip)
+**[Download the Mac app — Apple silicon DMG](https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.14.0/Nethriva-0.14.0-macOS-arm64.dmg)** · [ZIP](https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.14.0/Nethriva-0.14.0-macOS-arm64.zip)
 
 Open the DMG and drag **Nethriva.app** into **Applications**, or extract the ZIP and move the app there. No Xcode or compilation is needed for these downloads.
 
@@ -21,7 +21,7 @@ Open the DMG and drag **Nethriva.app** into **Applications**, or extract the ZIP
 | Telnet | Native TCP client with Telnet option negotiation and SwiftTerm | Yes | No |
 | Serial | Native USB/serial device I/O with SwiftTerm | Yes | No |
 | SFTP browser | Structured SFTP v3 over macOS OpenSSH with authenticated connection reuse | Yes | Queued upload/download, move, and drag-and-drop |
-| RDP | Bundled FreeRDP 3.33.1 with a native Cocoa bridge | Yes | Opt-in clipboard and Finder file/folder transfer |
+| RDP | Bundled FreeRDP 3.34.2 with a native Cocoa bridge | Yes | Opt-in clipboard and Finder file/folder transfer |
 | VM host inventory | Proxmox, VMware ESXi/vCenter, QEMU/libvirt, Hyper-V, Xen Orchestra, and Nutanix AHV adapters | Yes | Host-side ISO attachment; not a file uploader |
 | VNC / SPICE console | Bundled noVNC / SPICE HTML5 with native TCP or secure WebSocket transport | Yes | Text clipboard when the server/guest supports it; no Finder file transfer |
 
@@ -50,8 +50,10 @@ The Xcode project pins its Swift package dependencies. RDP is self-contained in 
 - Native Swift and SwiftUI application with AppKit integration where direct system-view hosting is required
 - Resizable split-view layout with a hideable, width-adjustable connection sidebar
 - Minimum application size of 900 × 600 for a usable session workspace
-- Horizontal session tab bar with protocol-specific icons and close controls
-- Compact title bar, session tabs, and RDP controls to leave more room for the remote desktop
+- Session tabs on the top by default, with bottom, left, and right positions in **Settings → Appearance**
+- Native full-screen workspace with session switching and a sidebar toggle at the start of the tab bar
+- Light, Dark, and Follow System appearance settings
+- A single tab-height bar in full-screen RDP, with an Options menu and a separate full-screen toggle
 - Independent local terminal, SSH, Telnet, Serial, SFTP, and RDP tabs
 - Resizable remote-file tree beside SSH terminals in single-pane mode; dedicated SFTP tabs remain available in splits
 - Multiple tabs for the same saved connection
@@ -62,8 +64,8 @@ The Xcode project pins its Swift package dependencies. RDP is self-contained in 
 - Empty-workspace screen with a shortcut to open the selected connection
 - Complete offline help manual in a dedicated resizable window
 - Searchable help navigation covering every connection and session type, security, shortcuts, limitations, and troubleshooting
-- Help access from the toolbar, the macOS Help menu, and Command-?
-- Native Settings window available from the app menu, toolbar, or Command-,
+- Help access from the session bar’s Options menu, the macOS Help menu, and Command-?
+- Native Settings window available from the app menu, the session bar’s Options menu, or Command-,
 - Separate movable Credential Profiles manager for shared SSH, Telnet, and RDP accounts
 - Keyboard commands:
   - Command-F focuses the sidebar connection search
@@ -117,7 +119,7 @@ See the [terminal and library tools guide](docs/LIBRARY_TOOLS.md) for supported 
 - Independent sidebar and session privacy settings for host addresses and usernames; usernames are hidden by default
 - Protocol-specific settings that appear only when relevant
 - Saved connection compatibility defaults for data created by earlier versions
-- Import and export from the File menu, toolbar connection-library menu, or sidebar footer
+- Import and export from the File menu, the session bar’s Options menu, or the sidebar footer
 - Credential-free exports containing connection settings, favorites, groups, and empty groups
 - Optional password-protected exports containing saved Keychain credentials
 - Import preview with connection, group, credential, and duplicate counts
@@ -267,7 +269,7 @@ The SSH file tree and SFTP browser include an in-memory transfer queue with per-
 ### Embedded RDP sessions
 
 - RDP desktops rendered directly inside Nethriva tabs
-- Bundled FreeRDP 3.33.1 runtime and native Cocoa view bridge
+- Bundled FreeRDP 3.34.2 runtime and native Cocoa view bridge
 - No separate RDP application or external RDP window
 - Network Level Authentication credentials
 - Domain-qualified usernames, including `DOMAIN\\user` parsing
@@ -279,7 +281,7 @@ The SSH file tree and SFTP browser include an in-memory transfer queue with per-
 - Automatic keyboard-focus recovery whenever the embedded desktop is clicked
 - Opt-in bidirectional Unicode text clipboard redirection, disabled by default
 - Native Command-C, Command-X, Command-V, and Command-A mapping to the matching Windows shortcuts
-- Paste toolbar action for Mac text and copied Finder files
+- **Options → Paste from Mac** for Mac text and copied Finder files
 - Finder file and folder drops directly into the active Windows desktop or folder
 - Remote drop-point activation so the desktop or Explorer window beneath the pointer receives the paste
 - Standard RDP file-clipboard streaming without creating a duplicate local transfer folder
@@ -343,10 +345,10 @@ The SSH file tree and SFTP browser include an in-memory transfer queue with per-
 - Off-by-default SSH X11 forwarding: untrusted/trusted modes, local XQuartz DISPLAY detection, explicit trusted-X11 warning and a dedicated, non-multiplexed terminal transport; install XQuartz separately
 - Sessions menu with next/previous, numbered-tab and close-session shortcuts; keyboard sidebar selection/search/group expansion, selected-row scrolling, VM Return-to-open and explicit accessibility actions
 - Mac-authenticated privacy unlocking with Return; auxiliary-window shields remain beside, not inside, SwiftUI hosting graphs
-- Manual **Help → Check for Updates…** with publisher Ed25519 manifest and SHA-256/size verification; no automatic installation or bypass of macOS security. Verified downloads remain disabled until a publisher public key is configured
+- **Check for Updates** in the session bar’s Options menu and the Help menu. Configured builds can verify and download a stable GitHub release, then replace the installed app after you choose **Install & Quit**. Publisher setup is required. See [verified updates](docs/ADVANCED_CONNECTIONS.md#optional-publisher-signed-update-channel).
 - Universal application-core cross-build and architecture-aware RDP loading. Full universal packaging requires a matching x86_64 FreeRDP bundle; **Intel RDP is not included yet**
 
-See [advanced setup and acceptance](docs/ADVANCED_CONNECTIONS.md) for registration, snapshots, XQuartz, secure VNC, packaging, signed-update publishing and keyboard shortcuts. Live identity-provider/Intel/VoiceOver acceptance is still pending. These additions are included in the 0.13.0 build-30 release; setup-dependent features still need live acceptance.
+See [advanced setup and acceptance](docs/ADVANCED_CONNECTIONS.md) for registration, snapshots, XQuartz, secure VNC, packaging, signed-update publishing and keyboard shortcuts. Live identity-provider, Intel RDP, and VoiceOver acceptance is still pending.
 - **Ctrl+Alt+Del** in VNC, SPICE, VMware WebMKS, and RDP tabs
 - Opt-in console text clipboard sharing and explicit **Send Clipboard** action; VM consoles do not inherit RDP's Finder file transfer
 - Per-host HTTPS/WSS certificate policy, with valid-certificate verification as the default and explicit fingerprint approval for trust on first use
@@ -419,7 +421,7 @@ Host API versions, guest agents, exposed graphics devices, and permissions affec
 5. Double-click a saved connection to open its session or VM inventory.
 6. For file management, right-click an SSH connection and choose **Open SFTP Browser**.
 
-Use Xcode 26 or newer (Swift tools 6.2 minimum); the currently validated stable toolchain is Xcode 27.2/Swift 6.4.2. On the first build, Xcode resolves pinned SwiftTerm 1.99.3 and its package graph. It may ask once to trust the package's build-information plugin. Headless builds must first run `scripts/prepare-swift-packages.sh` to verify the immutable revision and reviewed plugin source; per-invocation CI approval retains the SwiftPM sandbox and does not change global Xcode settings.
+Use Xcode 26 or newer (Swift tools 6.2 minimum). The validated stable toolchain is Xcode 27.2 with Swift 6.4.2. Xcode resolves SwiftTerm 1.99.6 and its pinned package graph. It may ask you to trust the reviewed build-information plugin for this revision. Before a headless build, run `scripts/prepare-swift-packages.sh` to verify the revision and plugin source hashes.
 
 Every Release/archive/new-version build checks all managed components against official upstream. The scheme's online preflight and sandboxed, single-use receipt gate block outdated, unavailable, changed or reused results. Internet access is required for version builds; ordinary Debug builds remain available offline with resolved packages. See [dependency updates](docs/DEPENDENCY_UPDATES.md).
 
@@ -514,7 +516,7 @@ Choose **File → Import Connections…** to inspect an archive before applying 
 
 #### Reuse an administrator account
 
-Open **Manage Credential Profiles…** from the toolbar or File menu. Create a named username and optional Windows domain, then optionally store its password in Keychain. In each SSH, Telnet, or RDP connection, select that profile from the **Credentials** picker. A password change in the profile applies to all linked connections on their next session or reconnect. Profiles cannot be deleted while in use. Linking a connection removes its old individual saved password; saving different credentials from an RDP login prompt detaches only that connection from the shared profile.
+Open **Credential Profiles…** from the session bar’s Options menu or **Manage Credential Profiles…** from the File menu. Create a named username and optional Windows domain, then optionally store its password in Keychain. In each SSH, Telnet, or RDP connection, select that profile from the **Credentials** picker. A password change in the profile applies to all linked connections on their next session or reconnect. Profiles cannot be deleted while in use. Linking a connection removes its old individual saved password; saving different credentials from an RDP login prompt detaches only that connection from the shared profile.
 
 #### Connect to a serial console
 
@@ -627,12 +629,12 @@ Check network access, choose **File → Packages → Reset Package Caches**, and
 | Application language | Swift |
 | Project and build system | Xcode project with Swift Package Manager dependencies |
 | Application UI | SwiftUI with focused AppKit integration |
-| Terminal emulation | SwiftTerm 1.99.3 |
+| Terminal emulation | SwiftTerm 1.99.6 |
 | SSH terminal transport | macOS OpenSSH and pseudo-terminal process hosting |
 | Telnet transport | Network.framework TCP with an embedded Telnet negotiation layer |
 | Serial transport | POSIX termios with discovered macOS `/dev/cu.*` devices |
 | SFTP operations | macOS SFTP with reusable OpenSSH control connections |
-| RDP | Bundled FreeRDP 3.33.1 and an Objective-C/Cocoa bridge |
+| RDP | Bundled FreeRDP 3.34.2 and an Objective-C/Cocoa bridge |
 | VM management | URLSession REST/JSON-RPC/SOAP adapters and system SSH/PowerShell/virsh |
 | VM consoles | Bundled noVNC 1.7.0 and SPICE HTML5 in nonpersistent WebKit, native TCP/WSS, or the host's web console |
 | Credentials | macOS Security framework and Keychain |
@@ -651,6 +653,12 @@ Nethriva is free and open-source software. If it saves you time and you would li
 Nethriva is licensed under the [Apache License 2.0](LICENSE). Third-party components remain under their respective licenses. See [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change and [SECURITY.md](SECURITY.md) for safe vulnerability reporting.
 
 ## Release notes
+
+### 0.14.0 — build 32
+
+- Enter or exit full screen from the end of the session bar. In full screen, use **Show Sidebar** before the tabs or **Hide Sidebar** next to the sidebar search field. RDP display, clipboard, connection controls, and app actions are grouped under **Options**.
+- Choose the tab bar position and set Nethriva to Light, Dark, or Follow System in Settings.
+- Check for stable GitHub releases from **Options** or **Help**. Build 32 uses manual downloads through **Official Releases**. See [release notes and downloads](docs/releases/0.14.0.md).
 
 ### 0.13.1 — build 31
 

@@ -265,13 +265,13 @@
       <header class="hero" id="welcome">
         <h1>Nethriva Help</h1>
         <p>A complete offline guide to organizing connections, using local, SSH, Telnet, and Serial terminals, transferring files, and working with embedded Windows desktops and VM consoles.</p>
-        <span class="version">Nethriva 0.13.1 (31) · Help</span>
+        <span class="version">Nethriva 0.14.0 (32) · Help</span>
       </header>
 
       <section id="quick-start">
         <a class="top-link" href="#top">Back to top</a>
         <h2>Quick start</h2>
-        <div class="callout"><strong>0.13.1, build 31.</strong> Apple silicon, macOS 14 or newer. The app is locally signed and has no Apple notarization. See the GitHub release notes for installation details.</div>
+        <div class="callout"><strong>0.14.0, build 32.</strong> Apple silicon, macOS 14 or newer. The app is locally signed and has no Apple notarization. See the GitHub release notes for installation details.</div>
         <ol>
           <li>Choose <strong>Add → New Connection</strong> in the sidebar.</li>
           <li>Select <strong>SSH</strong>, <strong>Telnet</strong>, <strong>Serial</strong>, <strong>RDP</strong>, <strong>Virtualization Host</strong>, <strong>VNC Console</strong>, or <strong>SPICE Console</strong>. Network connections use a host and port; Serial uses a local device path and line settings.</li>
@@ -362,7 +362,7 @@
         </table>
         <p>Duplicating a connection creates a new connection identifier. A connection using its own Keychain password gets a separate copy; a connection linked to a credential profile keeps that same shared link. Deleting a connection does not delete a shared profile.</p>
         <h3>Import and export</h3>
-        <p>Open the connection-library menu in the toolbar or sidebar, or use the File menu, to import or export your saved library.</p>
+        <p>Use the session bar’s <strong>Options</strong> menu, the sidebar, or the File menu to import or export your saved library.</p>
         <ul>
           <li>A normal <code>.nethriva</code> export contains connection settings, groups, credential-profile names, usernames, and domains, but never passwords. Treat even a password-free export as private.</li>
           <li>Enable <strong>Include saved credentials</strong> to create a password-protected <code>.nethriva-secure</code> archive containing individual and shared Keychain passwords. The entire archive is encrypted, and its password cannot be recovered.</li>
@@ -375,7 +375,7 @@
       <section id="credential-profiles">
         <a class="top-link" href="#top">Back to top</a>
         <h2>Credential profiles</h2>
-        <p>Open <strong>Manage Credential Profiles…</strong> from the toolbar or File menu. Create a named profile with a username, optional Windows domain, and optional password. The password lives in macOS Keychain; the profile name, username, and domain remain in local app preferences.</p>
+        <p>Open <strong>Credential Profiles…</strong> from the session bar’s <strong>Options</strong> menu or <strong>Manage Credential Profiles…</strong> from the File menu. Create a named profile with a username, optional Windows domain, and optional password. The password lives in macOS Keychain; the profile name, username, and domain remain in local app preferences.</p>
         <ol>
           <li>Create a profile such as a shared network-admin account or a domain administrator. Enter a new password if you want Nethriva to offer or use it.</li>
           <li>In an SSH, Telnet, or RDP connection, choose that profile from the <strong>Credentials</strong> menu. Its username and password will be used the next time the connection opens; the domain applies to RDP only.</li>
@@ -388,13 +388,15 @@
       <section id="settings">
         <a class="top-link" href="#top">Back to top</a>
         <h2>Settings and privacy</h2>
-        <p>Choose <strong>Nethriva → Settings…</strong>, press <kbd>⌘,</kbd>, or use the gear button in the main toolbar.</p>
+        <p>Choose <strong>Nethriva → Settings…</strong>, press <kbd>⌘,</kbd>, or choose <strong>Settings…</strong> from the session bar’s <strong>Options</strong> menu.</p>
         <ul>
+          <li><strong>Appearance:</strong> choose Light, Dark, or Follow System, and place the tab bar at the top, bottom, left, or right. The default tab position is Top.</li>
           <li><strong>Sidebar:</strong> show or hide host addresses and usernames below connection names.</li>
-          <li><strong>Sessions:</strong> show or hide host addresses and usernames in SSH, Telnet, RDP, and SFTP headers.</li>
+          <li><strong>Sessions:</strong> show or hide host addresses and usernames in SSH, Telnet, Serial, RDP, and SFTP headers.</li>
           <li><strong>Recovery:</strong> optionally reconnect sessions interrupted by sleep or network/interface changes. Off by default. Explicitly disconnected tabs stay disconnected; terminal commands, VM operations, and interrupted transfers are never replayed automatically.</li>
           <li>Username display is off by default in both locations. Changes take effect immediately and are saved for the current development or release profile.</li>
         </ul>
+        <p>Use the button at the end of the session bar to enter or exit full screen. In full screen, <strong>Show Sidebar</strong> appears before the tabs while the sidebar is hidden. Use <strong>Hide Sidebar</strong> next to the sidebar search field to close it. In a regular window, use the sidebar button in the title bar. With an RDP tab active, open <strong>Options</strong> next to the full-screen button to see the resolution and connection status, change the interface scale, fit the screen, use the clipboard, or disconnect.</p>
         <p>These controls affect labels created by Nethriva. A connection name containing a username, or text displayed by a remote system such as a shell prompt, remains visible until changed at its source.</p>
       </section>
 
@@ -724,17 +726,18 @@
         <h2>X11, keyboard navigation and updates</h2>
         <p>In <strong>SSH Options → X11 Forwarding</strong>, choose Off (default), Untrusted (-X) or Trusted (-Y). Install/start XQuartz separately, then choose <strong>Detect XQuartz Display</strong>; a fresh install may need logout/login. The remote server needs X11 forwarding and xauth. Trusted mode lets remote apps interact with other X applications or monitor input; use only fully trusted hosts. No public X11 listener or xhost + is needed. X11 terminals use a dedicated non-multiplexed transport; SFTP disables X11 and may require separate authentication.</p>
         <p><strong>Sessions</strong> menu: ⇧⌘[/⇧⌘] switches sessions, ⌘1–⌘9 selects numbered tabs and ⇧⌘W closes the current session; ⌘W keeps normal window behavior. Detached selection raises its existing window. In the focused sidebar, ↑/↓ selects, Shift+↑/↓ extends selection, ←/→ collapses/expands a group, Return opens/toggles, and typing begins search. Return in VM inventory opens a running guest. Enable macOS Keyboard Navigation to Tab through all controls. Return on a privacy shield starts Mac-authenticated unlocking.</p>
-        <p><strong>Help → Check for Updates</strong> is optional/manual. Downloads require a publisher Ed25519 public key pinned in the build, a signed newer-release manifest and exact ZIP checksum/size. Current source has no publisher key, so verified downloads are disabled; Official Releases remains available. Installation is manual; no Gatekeeper/quarantine bypass occurs. A locally signed, non-notarized app may need <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> after reviewing its source and checksum.</p>
+        <p>Choose <strong>Check for Updates</strong> in the session bar’s <strong>Options</strong> menu or the <strong>Help</strong> menu. With a verified release available, choose <strong>Download Update</strong>. Close sessions, stop tunnels, and finish any remote editor work before choosing <strong>Install &amp; Quit</strong>. Open Nethriva again after installation. <strong>Save Verified ZIP…</strong> lets you install manually, and <strong>Official Releases</strong> opens the GitHub release page.</p>
+        <p>In-app updates require a build configured with the publisher public key and a newer release with signed update files. A locally signed app may require approval through <strong>System Settings → Privacy &amp; Security</strong> when you open the new version.</p>
         <p>The application core cross-builds for arm64/Intel, but this repository still includes only arm64 FreeRDP. Universal packaging refuses a missing matching Intel runtime; no Intel RDP release or full VoiceOver certification is implied.</p>
       </section>
 
       <section id="about">
         <a class="top-link" href="#top">Back to top</a>
         <h2>About this help</h2>
-        <p>This manual is bundled with Nethriva and works without an internet connection. Open it from the toolbar's question-mark button, choose <strong>Help → Nethriva Help</strong>, or press <kbd>⌘?</kbd>.</p>
+        <p>This manual is bundled with Nethriva and works without an internet connection. Open <strong>Nethriva Help</strong> from the session bar’s <strong>Options</strong> menu or the <strong>Help</strong> menu, or press <kbd>⌘?</kbd>.</p>
         <p>Use the search field to highlight matching terms. Repeated searches start from the beginning of the manual and show every match.</p>
         <p>Nethriva is free and open-source software. If it saves you time, you can optionally leave a <a href="https://ko-fi.com/vsharapov">one-time tip through Ko-fi</a>. The Help menu provides the same link.</p>
-        <p class="muted">Manual version 0.13.1 · Covers terminals, files, embedded RDP, virtualization hosts, VNC/SPICE consoles, power/media controls, connection archives, credential profiles, security, and troubleshooting.</p>
+        <p class="muted">Manual version 0.14.0 · Covers terminals, files, embedded RDP, virtualization hosts, VNC/SPICE consoles, power/media controls, connection archives, credential profiles, security, and troubleshooting.</p>
       </section>
 
       <footer>Nethriva Help · Offline documentation bundled with the application</footer>

@@ -1,6 +1,6 @@
 # Nethriva release acceptance checklist
 
-For **v0.13.0/build 30**, use the [release record](releases/0.13.0.md). Tag format is `vMAJOR.MINOR.PATCH`; build numbers distinguish different binary payloads. Release/prerelease designation follows the owner's explicit publication decision. Disclose ad-hoc signing, notarization status and known limitations accurately; release status does not establish security certification. Preserve older releases and existing assets. Production publication separately requires `verify-distribution.sh` and the unresolved security acceptance items.
+For **v0.14.0/build 32**, use the [release record](releases/0.14.0.md). Tag format is `vMAJOR.MINOR.PATCH`. Build numbers distinguish different binary payloads. Release/prerelease designation follows the owner's explicit publication decision. Disclose ad-hoc signing, notarization status and known limitations accurately. Release status does not establish security certification. Preserve older releases and existing assets. Production publication separately requires `verify-distribution.sh` and the unresolved security acceptance items.
 
 - Before every new version, run `python3 scripts/check-dependency-updates.py --require-current-toolchain` and apply/review flagged updates. The Release/archive scheme repeats the check automatically; the enabled build-script sandbox requires a fresh, pin-matching, single-use receipt. Missing network/current data blocks that build.
 - Verify reviewed package plugins with `bash scripts/prepare-swift-packages.sh /absolute/private/cache` before headless approval. Do not disable global Xcode validation or the SwiftPM sandbox. When dependency files change, regenerate the declared sandbox input file list as described in [DEPENDENCY_UPDATES.md](DEPENDENCY_UPDATES.md).
@@ -49,6 +49,8 @@ For the current workflow additions, also follow [WORKFLOWS.md](WORKFLOWS.md): te
 - Corrupt a disposable saved-connection record and verify last-known-good recovery.
 - Export diagnostics and confirm it contains no names, hosts, users, ports, paths, credentials, or logs.
 - Test first launch of the downloaded build on a separate Mac and document **Open Anyway** behavior.
+- With a disposable keyed installation, verify **Check for Updates → Download Update → Install & Quit** using a newer signed release. Confirm the replacement starts at the expected version under normal macOS launch checks. Prepare the ZIP and signed release assets using [publisher setup](ADVANCED_CONNECTIONS.md#optional-publisher-signed-update-channel).
+- Enter and exit full screen with an active RDP tab and a second session. Switch tabs, toggle the sidebar, test all four tab positions, and verify Light, Dark, and Follow System in Settings.
 - Preserve normal quarantine/security checks. An ad-hoc-signed, unnotarized app may still require explicit per-app approval; invalid signatures and missing executable permission are packaging failures, not a reason to remove quarantine or disable Gatekeeper.
 
 ## Reliability acceptance

@@ -16,7 +16,7 @@ Version 0.11.0 consolidated Telnet, connection import/export, isolated Debug dat
 
 ## SSH, Telnet, and SwiftTerm
 
-SwiftTerm 1.99.3 is pinned through Swift Package Manager. Nethriva's `ManagedProcessTerminalView` combines SwiftTerm `TerminalView` with an owned `LocalProcess` adapter for local shells and `/usr/bin/ssh`. SwiftTerm's convenience process view now parses on an internal I/O path, so the app owns delivery to guarantee filtering before parsing. The delivery queue retains at most 1 MiB pending output, applies backpressure without byte loss, preserves termination ordering, and keeps UI callbacks on the main actor. This path supports OpenSSH configuration, key files, ssh-agent, password prompts, and keyboard-interactive authentication. The earlier unused SwiftNIO SSH implementation and packages were removed so there is one supported SSH path.
+SwiftTerm 1.99.6 is pinned through Swift Package Manager. Nethriva's `ManagedProcessTerminalView` combines SwiftTerm `TerminalView` with an owned `LocalProcess` adapter for local shells and `/usr/bin/ssh`. SwiftTerm's convenience process view parses on an internal I/O path, so the app owns delivery to guarantee filtering before parsing. The delivery queue retains at most 1 MiB pending output, applies backpressure without byte loss, preserves termination ordering, and keeps UI callbacks on the main actor. This path supports OpenSSH configuration, key files, ssh-agent, password prompts, and keyboard-interactive authentication.
 
 1. ~~Connect SwiftTerm input/output and terminal resize handling.~~ — complete
 2. ~~Use macOS OpenSSH for key, agent, password, and keyboard-interactive authentication.~~ — complete
@@ -34,11 +34,11 @@ Serial uses `/dev/cu.*` discovery and opens the selected local device with POSIX
 
 Reference: [SwiftTerm repository and integration notes](https://github.com/migueldeicaza/SwiftTerm).
 
-## FreeRDP 3.33.1
+## FreeRDP 3.34.2
 
 FreeRDP is treated as a native dependency and is not reimplemented in Swift. Nethriva includes a self-contained Apple-silicon runtime under `Nethriva/Resources/FreeRDP`, plus a small Cocoa bridge built from FreeRDP's official macOS client sources.
 
-The coherent source-built bundle includes FreeRDP/WinPR 3.33.1, OpenSSL 4.1.0 and linked codec/support libraries. Its source lock, SBOM, provenance, native hashes and provider/bridge checks are enforced by `scripts/check-native-runtime.py`. The recorded downstream patch limits GFX surfaces to 8,192 pixels per dimension, 256 surfaces and 512 MiB aggregate per GFX session. The native set contains 18 binaries targeting generic arm64/M1 and macOS 14; that target is not cross-chip execution certification.
+The source-built bundle includes FreeRDP/WinPR 3.34.2, OpenSSL 4.1.1 and linked codec libraries. `scripts/check-native-runtime.py` verifies the source lock, SBOM, provenance, native hashes, providers and bridge. The downstream patch limits GFX surfaces to 8,192 pixels per dimension, 256 surfaces and 512 MiB aggregate per session. The native binaries target generic arm64/M1 and macOS 14.
 
 The Swift adapter loads `libNethrivaRDP.dylib` in-process and inserts its `NSView` into the SwiftUI session tab. Credentials are passed directly to the in-process parser and never appear in the operating system's process argument list. OpenSSL provider search configuration is applied through the bridge's own library context rather than mutating the entire app process environment. The tab owns the client context and disconnects it when the tab closes.
 
@@ -84,7 +84,7 @@ Implementation and automated checks are present, but live host interoperability 
 
 The backend protocol exposes optional snapshot/detail capabilities and task progress. VMware uses existing SOAP properties/tasks; Proxmox uses configuration/agent/snapshot endpoints; SSH adapters use quoted virsh and encoded Hyper-V checkpoint commands. Mutations retain explicit confirmation and stale-snapshot membership validation. Stop Monitoring cancels local observation, not accepted host work; no replay. Unsupported adapter snapshots are disabled. Native outer-TLS console transport uses TLS 1.2+ and system hostname/chain trust; it is not VeNCrypt negotiation. X11 is terminal-only, explicit and non-multiplexed; SFTP disables X11.
 
-`VerifiedUpdates.swift` accepts only newer stable releases, a publisher-key-signed bounded manifest and repository-scoped HTTPS asset URLs, matching architecture and exact ZIP hash/size. There is no pinned publisher key in current source, so verified downloads fail closed. The publisher script explicitly creates/signs with a private key outside normal builds; no key generation/publication was performed by the agent. Installation/Gatekeeper approval stay manual. Release packaging uses temporary invocation-owned output, refuses overwrite, validates native runtime layout/slices/dependencies and requires an independently built Intel FreeRDP bundle for universal releases. CI cross-builds the core; this does not certify Intel RDP.
+`VerifiedUpdates.swift` accepts only newer stable releases with a publisher-signed manifest, matching GitHub assets, compatible architecture, and an exact ZIP hash and size. A configured Release build can stage and validate the signed app next to its current bundle. **Install & Quit** performs one atomic bundle swap when session tabs, tunnels, and remote editor work are closed. Quarantine remains on the new app for macOS launch checks. The previous bundle moves to Trash, or stays in the staging directory if Trash is unavailable. See [publisher setup](ADVANCED_CONNECTIONS.md#optional-publisher-signed-update-channel). Release packaging uses temporary invocation-owned output, refuses overwrite, validates native runtime layout/slices/dependencies and requires an independently built Intel FreeRDP bundle for universal releases.
 
 Session keyboard selection raises existing detached windows rather than recreating sessions. The sidebar handles focused selection, group expansion and type-to-search; accessibility actions preserve username/privacy presentation. Auxiliary SwiftUI content is wrapped once in a plain native sibling container before shielding, preventing unsupported NSHostingView subview insertion. See [ADVANCED_CONNECTIONS.md](ADVANCED_CONNECTIONS.md) for user setup and remaining live acceptance.
 

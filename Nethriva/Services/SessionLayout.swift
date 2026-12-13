@@ -120,19 +120,33 @@ struct SessionSplitMetrics {
 }
 
 @MainActor
-final class SessionLifetime {
+final class SessionLifetime: ObservableObject {
+    @Published private(set) var rdpOptions: RDPSessionOptions?
     private var cleanup: [String: () -> Void] = [:]
     private var started = Set<String>()
     private var closed = false
     var focus: (() -> Void)?
     func own(_ key: String, cleanup: @escaping () -> Void) { if closed { cleanup() } else { self.cleanup[key] = cleanup } }
     func claimStart(_ key: String) -> Bool { !closed && started.insert(key).inserted }
-    func close() { closed = true; focus = nil; let actions = Array(cleanup.values); cleanup.removeAll(); actions.forEach { $0() } }
+    func showRDPOptions(_ options: RDPSessionOptions) { if !closed { rdpOptions = options } }
+    func clearRDPOptions(for controller: RDPSessionController) {
+        if rdpOptions?.controller === controller { rdpOptions = nil }
+    }
+    func close() {
+        closed = true
+        focus = nil
+        rdpOptions = nil
+        let actions = Array(cleanup.values)
+        cleanup.removeAll()
+        actions.forEach { $0() }
+    }
 }
 private struct SessionLifetimeKey: EnvironmentKey { static let defaultValue: SessionLifetime? = nil }
 private struct SplitSessionKey: EnvironmentKey { static let defaultValue = false }
 private struct SessionWindowActionKey: EnvironmentKey { static let defaultValue: OpenWindowAction? = nil }
+private struct WorkspaceRDPMenuKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
+    var usesWorkspaceRDPMenu: Bool { get { self[WorkspaceRDPMenuKey.self] } set { self[WorkspaceRDPMenuKey.self] = newValue } }
     var sessionOpenWindow: OpenWindowAction? { get { self[SessionWindowActionKey.self] } set { self[SessionWindowActionKey.self] = newValue } }
     var sessionIsSplit: Bool { get { self[SplitSessionKey.self] } set { self[SplitSessionKey.self] = newValue } }
     var sessionLifetime: SessionLifetime? { get { self[SessionLifetimeKey.self] } set { self[SessionLifetimeKey.self] = newValue } }
@@ -197,6 +211,8 @@ final class SessionSurfaceStore: ObservableObject {
                 .environmentObject(editors)
                 .environment(\.sessionOpenWindow, openWindow)
                 .environment(\.sessionLifetime, lifetime).environment(\.sessionTabID, tab.id).environment(\.commandRouter, router)
+                .environment(\.usesWorkspaceRDPMenu, tab.connection.kind == .rdp && tab.virtualMachine == nil
+                             && tab.tool == .primary && !state.layout.detached.contains(tab.id))
                 .environment(\.terminalAppearance, state.libraryTools.appearance(for: tab.connection))
                 .environment(\.terminalExperience, terminalTools)
                 .environmentObject(state.libraryTools)
@@ -288,6 +304,8 @@ struct SessionMount: NSViewRepresentable {
     let id: UUID
     var detached = false
     var visible = true
+    // Invalidate placement when SwiftUI moves an ancestor without changing the marker's local frame.
+    var workspaceOrigin: CGPoint = .zero
     func makeNSView(context: Context) -> SessionViewportMarker {
         let marker = SessionViewportMarker(); update(marker); return marker
     }

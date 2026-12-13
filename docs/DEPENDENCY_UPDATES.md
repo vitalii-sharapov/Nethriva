@@ -1,6 +1,6 @@
 # Dependency updates and version-build gate
 
-Version **0.13.1/build 31** uses CMake 4.5.1 and pkgconf 3.0.11 to build the native runtime. The CodeQL workflow pins v4.39.4. The runtime remains on FreeRDP/WinPR 3.33.1, OpenSSL 4.1.0, FDK-AAC 3.0.0, SwiftTerm 1.99.3, noVNC 1.7.0, and SPICE commit 85262d0. Xcode 27.2/Swift 6.4.2 is the release toolchain. See the [release record](releases/0.13.1.md).
+The local **0.14.0/build 32** checkout pins FreeRDP/WinPR 3.34.2, OpenSSL 4.1.1, SDL 3.4.22, SwiftTerm 1.99.6, and CodeQL Action 4.39.6. CMake 4.5.1 and pkgconf 3.0.11 build the native runtime with Xcode 27.2 and Swift 6.4.2. The FreeRDP graphics allocation limit accounts for the extra scanline bytes and rows in the new upstream allocator. Published 0.13.1 uses its original dependencies. See the [release record](releases/0.13.1.md).
 
 ## What runs before every version build
 
@@ -23,7 +23,7 @@ The scheme's Run action uses **Development**, an optimized local configuration w
 
 Archive/Profile retain **Release** with exception-free entitlements. Production still requires appropriately signed nested code, Developer ID and notarization; a Development app must not be published as a production-signed build. Do not add the local entitlement to Release to silence a loader error. A future official signed runtime must use compatible signing identities throughout. The strict distribution verifier rejects the local Development build.
 
-If Xcode reports missing cached Apple framework modules after a toolchain update, use Product → Clean Build Folder and rebuild. If SwiftTerm's plugin fingerprint changed, verify the package revision and source hashes before approving that plugin through Xcode; never disable global plugin validation. The receipt verifier's write argument must match its declared `component-preflight-consumed.json` output. These signing/output invariants have regression coverage.
+If Xcode reports missing cached Apple framework modules, use **Product → Clean Build Folder** and rebuild. After a SwiftTerm revision change, verify the package revision and plugin source hashes. In the latest Xcode build report, click **Enable Plugin** beside the SwiftTerm validation error and confirm **Trust & Enable** if prompted. The receipt verifier writes only to its declared `component-preflight-consumed.json` output.
 
 ## Reviewed headless build plugin
 

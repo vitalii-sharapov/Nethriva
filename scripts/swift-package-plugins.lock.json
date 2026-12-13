@@ -4,7 +4,7 @@
     {
       "identity": "swiftterm",
       "checkout": "SwiftTerm",
-      "revision": "282c3c3a932b55c129628876b70f37d993af1615",
+      "revision": "2ac12e98beadedc67cd56e622285a38f369075b8",
       "filesSHA256": {
         "Package.swift": "448fef1d90cfb8387efb3029709e38c9943b7e0795eeea6f5958337422d27422",
         "Plugins/SwiftTermBuildInfoPlugin/plugin.swift": "f687340542eeea5a4a3eb596b137aebc269460281a67b3105b37f2604ab02eef",

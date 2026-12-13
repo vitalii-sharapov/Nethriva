@@ -65,7 +65,7 @@ References: [XQuartz FAQ](https://www.xquartz.org/FAQs.html), [OpenSSH X11 optio
 
 The application core cross-builds for arm64 and x86_64. **The repository still supplies only an arm64 RDP runtime.** An Intel slice is not proof that FreeRDP/its native bridge can load on Intel. The runtime loader chooses an architecture-specific bundle and reports a clear error instead of attempting to load arm64 libraries on Intel.
 
-The release script defaults to arm64. Universal packaging requires an independently built, license-complete **matching x86_64 FreeRDP 3.33.1/native bridge** bundle with `Frameworks`, `MacOS` and `ThirdPartyLicenses`. Provide its absolute location as `NETHRIVA_INTEL_RDP_ROOT`, then run:
+The release script defaults to arm64. Universal packaging requires an independently built, license-complete **matching x86_64 FreeRDP 3.34.2/native bridge** bundle with `Frameworks`, `MacOS` and `ThirdPartyLicenses`. Provide its absolute location as `NETHRIVA_INTEL_RDP_ROOT`, then run:
 
 ```sh
 zsh scripts/build-release.sh 0.13.0 universal
@@ -77,22 +77,30 @@ The packager uses an invocation-owned temporary build directory and refuses exis
 
 ### Optional publisher-signed update channel
 
-**Help → Check for Updates…** is manual, opt-in networking to the public GitHub release API. The app does not send account credentials, connection metadata or diagnostics. It never installs automatically or removes Gatekeeper/quarantine protection.
+Choose **Check for Updates** in the session bar’s **Options** menu or the **Help** menu to query the public GitHub release API. When a verified update is available, choose **Download Update**. Finish remote editor work, stop active tunnels, and close open session tabs. Choose **Install & Quit**, then open Nethriva again. **Save Verified ZIP…** is available for manual installation. macOS launch checks and quarantine still apply.
 
 Verified downloads require a publisher-held Ed25519 private key, its base64 public key compiled into the app using `NETHRIVA_UPDATE_PUBLIC_KEY`, and `Nethriva-update.json` / raw 64-byte `Nethriva-update.sig` assets on the newer stable GitHub release. With no pinned public key or signed manifest, downloads are disabled; **Official Releases** still opens the normal GitHub page. These are not Apple Developer ID certificates and signing them does not provide notarization.
 
-Publisher setup is explicit, outside normal builds:
+The publisher creates the key once using a private path outside the repository. Back up the key securely and use the same public key for subsequent releases.
 
 ```sh
 # Choose a private path outside the repository. Never commit or upload this file.
 zsh scripts/sign-update.sh --create-key /absolute/private/path/update-signing.key
-# Save/back up that key securely; use the printed PUBLIC key for the build setting.
-zsh scripts/sign-update.sh 0.13.0 arm64 /absolute/path/Nethriva-0.13.0-macOS-arm64.zip /absolute/private/path/update-signing.key /absolute/path/new-manifest-folder
 ```
 
-The signing script refuses symlink/public-readable key files and existing outputs, and verifies its own signature. It does not publish. Keep one signing key stable across releases, protect/back it up, and plan key rotation before changing it. The current source has **no publisher key pinned**, so no existing GitHub asset is treated as a verified update. A release's signature must be valid, version newer than installed, asset URL from this repository's GitHub release path, architecture suitable, size bounded and downloaded SHA-256/size exactly matching the signed values. Extract and install the verified ZIP manually.
+For each release, package the app with the printed **public** key and sign the exact ZIP GitHub will serve. This example prepares the first updater-enabled build.
 
-Downloaded ZIPs are private, non-overwriting files with explicit macOS quarantine metadata. A failure to attach quarantine discards the app-created download instead of bypassing launch approval. The packaging/signing wrappers use a full Xcode installation without changing the system's selected developer tools.
+```sh
+NETHRIVA_UPDATE_PUBLIC_KEY='<base64 public key>' \
+  NETHRIVA_RELEASE_OUTPUT='/absolute/path/new-release' zsh scripts/build-release.sh 0.14.0 arm64
+zsh scripts/sign-update.sh 0.14.0 arm64 \
+  /absolute/path/new-release/Nethriva-0.14.0-macOS-arm64.zip \
+  /absolute/private/path/update-signing.key /absolute/path/new-release
+```
+
+Attach the ZIP, `Nethriva-update.json`, and `Nethriva-update.sig` to the corresponding stable GitHub release. Install the first keyed build from the DMG or ZIP to enable checks and verified installation for subsequent releases. A source push or tag alone cannot supply an update. Source builds without the key can still check the latest version and open **Official Releases**.
+
+Verified ZIPs are private, non-overwriting files with macOS quarantine metadata. In-app replacement verifies the extracted bundle identity, version, architecture and code signature, marks it quarantined, and swaps it into the current writable install path. The previous app goes to Trash when available. An app opened from a read-only disk image must be moved to a writable location before replacement.
 
 The downloadable app remains locally signed, not Apple-notarized. After reviewing the source, official release and checksum, first launch may require **System Settings → Privacy & Security → Open Anyway**. Do not disable Gatekeeper globally. Publisher update signatures and Apple launch approval are different checks.
 

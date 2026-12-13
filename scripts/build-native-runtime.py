@@ -15,6 +15,12 @@ repo=Path(__file__).resolve().parent.parent
 lock_path=Path(__file__).with_name('native-runtime.lock.json')
 lock_bytes=lock_path.read_bytes();lock=json.loads(lock_bytes)
 if lock.get('schema')!=1:raise SystemExit('Unsupported native source lock schema')
+component_by_name={item['name']:item for item in lock['components']}
+freerdp_directory=component_by_name['FreeRDP']['sourceDirectory']
+openssl_directory=component_by_name['OpenSSL']['sourceDirectory']
+sdl_directory=component_by_name['SDL3']['sourceDirectory']
+freerdp_version=component_by_name['FreeRDP']['version']
+openssl_version=component_by_name['OpenSSL']['version']
 if args.work_dir:
     root=args.work_dir.absolute()
     root.mkdir(mode=0o700,parents=False,exist_ok=False)
@@ -82,13 +88,13 @@ def run(name,extra):
 # Stable root-owned OpenSSL defaults; the bridge explicitly loads its own bundled providers.
 # An installation/build path must never become a writable runtime configuration search path.
 with (root/'logs/openssl.log').open('w') as log:
-    directory=root/'sources/openssl-4.1.0'
+    directory=root/'sources'/openssl_directory
     openssl_env=env.copy();openssl_env['CC']=clang
     subprocess.check_call(['./Configure','darwin64-arm64-cc','shared','no-tests','no-apps','no-docs','--prefix='+str(prefix),'--openssldir=/etc/ssl','-mmacosx-version-min=14.0','-mcpu=apple-m1','-isysroot',sdk],cwd=directory,env=openssl_env,stdout=log,stderr=subprocess.STDOUT)
     subprocess.check_call(['make','-j8','MODULESDIR=/usr/lib/ossl-modules','ENGINESDIR=/usr/lib/engines-4'],cwd=directory,env=openssl_env,stdout=log,stderr=subprocess.STDOUT)
     subprocess.check_call(['make','install_sw'],cwd=directory,env=openssl_env,stdout=log,stderr=subprocess.STDOUT)
 
-stage1=[('SDL3-3.4.20',['-DSDL_SHARED=ON','-DSDL_STATIC=OFF','-DSDL_TESTS=OFF','-DSDL_TEST_LIBRARY=OFF','-DSDL_FRAMEWORK=OFF']),
+stage1=[(sdl_directory,['-DSDL_SHARED=ON','-DSDL_STATIC=OFF','-DSDL_TESTS=OFF','-DSDL_TEST_LIBRARY=OFF','-DSDL_FRAMEWORK=OFF']),
         ('zlib-1.4',['-DZLIB_BUILD_TESTING=OFF','-DZLIB_BUILD_STATIC=OFF']),('json-c-0.19',['-DENABLE_WERROR=OFF','-DBUILD_TESTING=OFF']),
         ('uriparser-1.0.3',['-DURIPARSER_BUILD_TESTS=OFF','-DURIPARSER_BUILD_DOCS=OFF','-DURIPARSER_BUILD_TOOLS=OFF'])]
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
@@ -114,7 +120,7 @@ with (root/'logs/openh264.log').open('w') as log:
 
 for name in lock['patches']:
     if Path(name).name != name: raise ValueError('Unsafe native patch name')
-    subprocess.check_call(['/usr/bin/patch','-p1','--batch','--forward','-i',str(repo/'scripts/native-patches'/name)],cwd=root/'sources/freerdp-3.33.1')
+    subprocess.check_call(['/usr/bin/patch','-p1','--batch','--forward','-F','0','-i',str(repo/'scripts/native-patches'/name)],cwd=root/'sources'/freerdp_directory)
 options=['-DCMAKE_PREFIX_PATH='+str(prefix),'-DPKG_CONFIG_EXECUTABLE='+str(prefix/'bin/pkgconf'),
          '-DOPENSSL_ROOT_DIR='+str(prefix),'-DOPENSSL_INCLUDE_DIR='+str(prefix/'include'),'-DOPENSSL_SSL_LIBRARY='+str(prefix/'lib/libssl.4.dylib'),'-DOPENSSL_CRYPTO_LIBRARY='+str(prefix/'lib/libcrypto.4.dylib'),
          '-DWITH_CLIENT_SDL=ON','-DWITH_CLIENT_SDL3=ON','-DWITH_CLIENT_MAC=OFF','-DWITH_CLIENT_SDL2=OFF','-DWITH_SERVER=OFF','-DWITH_SAMPLE=OFF',
@@ -124,7 +130,7 @@ options=['-DCMAKE_PREFIX_PATH='+str(prefix),'-DPKG_CONFIG_EXECUTABLE='+str(prefi
          '-DWITH_CUPS=ON','-DWITH_PCSC=ON','-DWITH_PKCS11=OFF','-DWITH_KRB5=OFF','-DWITH_FUSE=OFF','-DWITH_AAD=ON',
          '-DWITH_MANPAGES=OFF','-DWITH_DEBUG_ALL=OFF','-DWITH_VERBOSE_WINPR_ASSERT=OFF','-DWITH_CCACHE=OFF','-DWITH_CLANG_FORMAT=OFF','-DWITH_PROXY=OFF',
          '-DWITH_ABSOLUTE_PLUGIN_LOAD_PATHS=OFF','-DWITH_ADD_PLUGIN_TO_RPATH=ON', '-DWITH_PLATFORM_SERVER=OFF','-DWITH_SHADOW=OFF']
-run('freerdp-3.33.1',options)
+run(freerdp_directory,options)
 with (root/'logs/bridge.log').open('w') as log:
     command=[clang,'-dynamiclib','-O2','-arch','arm64','-mcpu=apple-m1','-mmacosx-version-min=14.0','-isysroot',sdk,'-fno-objc-arc','-fobjc-exceptions','-fstack-protector-strong',
         '-I',str(prefix/'include/freerdp3'),'-I',str(prefix/'include/winpr3'),'-I',str(prefix/'include'),'-L',str(prefix/'lib')]
@@ -181,7 +187,7 @@ for name,dest in aliases.items():
     alias=frameworks/name
     if not alias.exists():alias.symlink_to(dest.name)
 for path in mapping.values():subprocess.check_call(['/usr/bin/codesign','--force','--sign','-','--timestamp=none',str(path)])
-licenses={'FreeRDP-LICENSE':'freerdp-3.33.1/LICENSE','OpenSSL-LICENSE.txt':'openssl-4.1.0/LICENSE.txt','SDL3-LICENSE.txt':'SDL3-3.4.20/LICENSE.txt','SDL3_ttf-LICENSE.txt':'SDL3_ttf-3.2.2/LICENSE.txt','FreeType-LICENSE.TXT':'freetype-2.15.0/docs/FTL.TXT','FreeType-GPLv2.TXT':'freetype-2.15.0/docs/GPLv2.TXT','FDK-AAC-NOTICE':'fdk-aac-3.0.0/NOTICE','Opus-COPYING':'opus-1.6.1/COPYING','OpenH264-LICENSE':'openh264-2.7.0/LICENSE','zlib-LICENSE':'zlib-1.4/LICENSE','libusb-COPYING':'libusb-1.0.30/COPYING','json-c-COPYING':'json-c-0.19/COPYING','uriparser-COPYING':'uriparser-1.0.3/COPYING'}
+licenses={'FreeRDP-LICENSE':f'{freerdp_directory}/LICENSE','OpenSSL-LICENSE.txt':f'{openssl_directory}/LICENSE.txt','SDL3-LICENSE.txt':f'{sdl_directory}/LICENSE.txt','SDL3_ttf-LICENSE.txt':'SDL3_ttf-3.2.2/LICENSE.txt','FreeType-LICENSE.TXT':'freetype-2.15.0/docs/FTL.TXT','FreeType-GPLv2.TXT':'freetype-2.15.0/docs/GPLv2.TXT','FDK-AAC-NOTICE':'fdk-aac-3.0.0/NOTICE','Opus-COPYING':'opus-1.6.1/COPYING','OpenH264-LICENSE':'openh264-2.7.0/LICENSE','zlib-LICENSE':'zlib-1.4/LICENSE','libusb-COPYING':'libusb-1.0.30/COPYING','json-c-COPYING':'json-c-0.19/COPYING','uriparser-COPYING':'uriparser-1.0.3/COPYING'}
 licenses['uriparser-COPYING']='uriparser-1.0.3/src/COPYING'
 for name,relative in licenses.items():shutil.copy2(root/'sources'/relative,out/'ThirdPartyLicenses'/name)
 lock=json.loads((root/'native-runtime.lock.json').read_text())
@@ -190,13 +196,13 @@ for item in lock['components']:
     license={'id':item['license']} if item['license']!='FDK-AAC License' else {'name':item['license']}
     components.append({'type':'library','bom-ref':item['purl'],'name':item['name'],'version':item['version'],'purl':item['purl'],'licenses':[{'license':license}],
         'hashes':[{'alg':'SHA-256','content':item['sha256']}],'externalReferences':[{'type':'distribution','url':item['url']}]})
-components.append({'type':'library','bom-ref':'urn:nethriva:native:WinPR:3.33.1','name':'WinPR','version':'3.33.1','purl':'pkg:github/FreeRDP/FreeRDP@3.33.1','licenses':[{'license':{'id':'Apache-2.0'}}]})
-bom={'bomFormat':'CycloneDX','specVersion':'1.6','version':1,'serialNumber':'urn:uuid:'+str(uuid.uuid4()),'metadata':{'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'component':{'type':'application','name':'Nethriva native RDP runtime','version':'3.33.1'}},'components':components}
+components.append({'type':'library','bom-ref':f'urn:nethriva:native:WinPR:{freerdp_version}','name':'WinPR','version':freerdp_version,'purl':component_by_name['FreeRDP']['purl'],'licenses':[{'license':{'id':'Apache-2.0'}}]})
+bom={'bomFormat':'CycloneDX','specVersion':'1.6','version':1,'serialNumber':'urn:uuid:'+str(uuid.uuid4()),'metadata':{'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'component':{'type':'application','name':'Nethriva native RDP runtime','version':freerdp_version}},'components':components}
 (out/'SBOM.cdx.json').write_text(json.dumps(bom,indent=2)+'\n')
 provenance={'toolchain':{'xcode':subprocess.check_output(['/usr/bin/xcodebuild','-version'],env=env,text=True).strip(),'sdk':subprocess.check_output(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-version'],env=env,text=True).strip()},'schema':1,'architecture':'arm64','cpuBaseline':'apple-m1','minimumMacOS':'14.0','versions':{x['name']:x['version'] for x in lock['components']},'sourceLockSHA256':hashlib.sha256((root/'native-runtime.lock.json').read_bytes()).hexdigest(),'patches':lock['patches'],'patchHashes':{name:hashlib.sha256((repo/'scripts/native-patches'/name).read_bytes()).hexdigest() for name in lock['patches']},'bridgeSourcesSHA256':{str(x.relative_to(repo)):hashlib.sha256(x.read_bytes()).hexdigest() for x in sorted((repo/'Vendor/NethrivaRDPBridge').glob('*')) if x.suffix in ['.m','.h']},'buildFlags':['-arch arm64','-mcpu=apple-m1','-mmacosx-version-min=14.0','-fstack-protector-strong'],'verification':'HTTPS official upstream release sources, pinned source SHA-256; detached PGP signatures not locally verified','nativeFiles':{str(x.relative_to(out)):hashlib.sha256(x.read_bytes()).hexdigest() for x in sorted(mapping.values())}}
-provenance['versions']['WinPR']='3.33.1'
+provenance['versions']['WinPR']=freerdp_version
 (out/'PROVENANCE.json').write_text(json.dumps(provenance,indent=2)+'\n')
-(out/'README.txt').write_text('Nethriva bundled RDP runtime\n\nFreeRDP / WinPR version: 3.33.1\nOpenSSL version: 4.1.0\nArchitecture: Apple silicon arm64; M1 CPU baseline\nMinimum macOS version: 14.0\nClients: embedded Cocoa NSView bridge and SDL3 diagnostic fallback\n\nSources and exact hashes: scripts/native-runtime.lock.json in the source repository.\nNative component versions and source hashes: SBOM.cdx.json.\nBuild settings, bridge-source hashes and binary hashes: PROVENANCE.json.\nRecorded patches bound graphics allocations per surface/session and correct optional SDL event labels. See the source lock and patch hashes.\nAll runtime libraries are built from pinned sources, relocated to this bundle, and ad-hoc signed.\nThis does not provide Developer ID signing, notarization or live-server acceptance.\n')
+(out/'README.txt').write_text(f'Nethriva bundled RDP runtime\n\nFreeRDP / WinPR version: {freerdp_version}\nOpenSSL version: {openssl_version}\nArchitecture: Apple silicon arm64; M1 CPU baseline\nMinimum macOS version: 14.0\nClients: embedded Cocoa NSView bridge and SDL3 diagnostic fallback\n\nSources and exact hashes: scripts/native-runtime.lock.json in the source repository.\nNative component versions and source hashes: SBOM.cdx.json.\nBuild settings, bridge-source hashes and binary hashes: PROVENANCE.json.\nThe recorded patch bounds graphics allocations per surface and session. See the source lock and patch hashes.\nAll runtime libraries are built from pinned sources, relocated to this bundle, and ad-hoc signed.\nThis does not provide Developer ID signing, notarization or live-server acceptance.\n')
 print('Staged',len(mapping),'native binaries at',out)
 
 subprocess.check_call(['/bin/zsh',str(repo/'scripts/validate-rdp-runtime.sh'),str(out),'arm64'])

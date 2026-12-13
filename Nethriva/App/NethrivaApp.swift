@@ -12,6 +12,7 @@ struct NethrivaApp: App {
     @StateObject private var tunnels = TunnelManager()
     @StateObject private var editors = RemoteFileEditors()
     @StateObject private var privacy = PrivacyLock.shared
+    @StateObject private var updates = VerifiedUpdates()
 
     var body: some Scene {
         Window("Nethriva", id: "workspace") {
@@ -22,13 +23,16 @@ struct NethrivaApp: App {
                         Button("Unlock with Touch ID or Mac Password") { privacy.unlock() }
                         if let message = privacy.message { Text(message).font(.caption) }
                     }
-                } else { ContentView() }
+                } else { ContentView(checkForUpdates: checkForUpdates) }
             }
                 .environmentObject(appState)
                 .environmentObject(settings)
                 .environmentObject(recovery)
                 .environmentObject(surfaces)
                 .environmentObject(editors)
+                .onChange(of: settings.appearance, initial: true) { _, appearance in
+                    NSApp.appearance = appearance.nativeAppearance
+                }
                 .task {
                     surfaces.configure(state: appState, settings: settings, recovery: recovery, editors: editors)
                     appState.extraSSHConnections = { [weak tunnels = tunnels, weak editors = editors] in (tunnels?.leases ?? []) + (editors?.leases ?? []) }
@@ -43,11 +47,12 @@ struct NethrivaApp: App {
                     privacy.install()
                 }
                 .frame(minWidth: 900, minHeight: 600)
+                .modifier(WorkspaceFullScreenToolbar())
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unifiedCompact)
         .commands {
-            NethrivaHelpCommands()
+            NethrivaHelpCommands(checkForUpdates: checkForUpdates)
 
             CommandMenu("Sessions") {
                 Button("Next Session") { switchSession(offset: 1) }
@@ -166,7 +171,11 @@ struct NethrivaApp: App {
         .defaultSize(width: 1040, height: 760)
         .windowResizability(.contentMinSize)
 
-        Window("Nethriva Updates", id: "verified-updates") { VerifiedUpdatesView() }
+        Window("Nethriva Updates", id: NethrivaWindow.updates) {
+            VerifiedUpdatesView(updates: updates) {
+                appState.tabs.isEmpty && tunnels.active.isEmpty && !editors.busy && !editors.hasUnsavedChanges
+            }
+        }
             .windowResizability(.contentSize)
 
         WindowGroup("Connection Check", id: "connection-check", for: ConnectionEditorRequest.self) { request in
@@ -221,7 +230,24 @@ struct NethrivaApp: App {
                 .modifier(PrivacyProtectedView(privacy: privacy))
         }
     }
+
+    private func checkForUpdates() {
+        openWindow(id: NethrivaWindow.updates)
+        updates.check()
+    }
+
     private func switchSession(offset: Int) {
         if let id = SessionKeyboardNavigation.next(ids: appState.tabs.map(\.id), selected: appState.selectedTabID, offset: offset) { surfaces.activate(id) }
+    }
+}
+
+private struct WorkspaceFullScreenToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            // Let AppKit move its full-screen toolbar out of the workspace's input area.
+            content.windowToolbarFullScreenVisibility(.onHover)
+        } else {
+            content
+        }
     }
 }

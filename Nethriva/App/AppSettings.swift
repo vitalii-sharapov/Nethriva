@@ -1,4 +1,33 @@
-import Foundation
+import AppKit
+
+enum SessionTabPosition: String, CaseIterable, Identifiable {
+    case top, bottom, left, right
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var isVertical: Bool { self == .left || self == .right }
+}
+
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .system: "Follow System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    var nativeAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
 
 @MainActor
 final class AppSettings: ObservableObject {
@@ -8,9 +37,19 @@ final class AppSettings: ObservableObject {
         static let showSessionAddresses = "settings.showSessionAddresses"
         static let showSessionUsernames = "settings.showSessionUsernames"
         static let recoverNetworkSessions = "settings.recoverNetworkSessions"
+        static let sessionTabPosition = "settings.sessionTabPosition"
+        static let appearance = "settings.appearance"
     }
 
     private let defaults: UserDefaults
+
+    @Published var sessionTabPosition: SessionTabPosition {
+        didSet { defaults.set(sessionTabPosition.rawValue, forKey: Key.sessionTabPosition) }
+    }
+
+    @Published var appearance: AppAppearance {
+        didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
+    }
 
     @Published var recoverNetworkSessions: Bool {
         didSet { defaults.set(recoverNetworkSessions, forKey: Key.recoverNetworkSessions) }
@@ -34,6 +73,8 @@ final class AppSettings: ObservableObject {
 
     init(defaults: UserDefaults = NethrivaDataProfile.defaults) {
         self.defaults = defaults
+        sessionTabPosition = defaults.string(forKey: Key.sessionTabPosition).flatMap(SessionTabPosition.init(rawValue:)) ?? .top
+        appearance = defaults.string(forKey: Key.appearance).flatMap(AppAppearance.init(rawValue:)) ?? .system
         recoverNetworkSessions = defaults.object(forKey: Key.recoverNetworkSessions) as? Bool ?? false
         showSidebarAddresses = defaults.object(forKey: Key.showSidebarAddresses) as? Bool ?? true
         showSidebarUsernames = defaults.bool(forKey: Key.showSidebarUsernames)

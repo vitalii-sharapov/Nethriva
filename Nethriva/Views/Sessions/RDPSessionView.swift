@@ -6,6 +6,7 @@ struct RDPSessionView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var recovery: SessionRecovery
     @Environment(\.sessionLifetime) private var lifetime
+    @Environment(\.usesWorkspaceRDPMenu) private var usesWorkspaceRDPMenu
     @State private var recoveryPending = false
     @StateObject private var controller: RDPSessionController
 
@@ -18,92 +19,26 @@ struct RDPSessionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Label("RDP", systemImage: "display")
-                    .font(.subheadline.weight(.semibold))
-
-                if let endpoint = settings.sessionEndpoint(for: connection) {
-                    Text(endpoint)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-                ConnectionCheckButton(connection: connection).labelStyle(.iconOnly)
-                Button { controller.fitToScreen() } label: { Label("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left") }
-                    .labelStyle(.iconOnly).disabled(!controller.isRunning)
-                    .help("Reapply the current tab size and restore desktop keyboard focus")
-
-                if !controller.viewportDescription.isEmpty {
-                    Text(controller.viewportDescription)
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-
-                Menu {
-                    ForEach(RDPViewportSizing.supportedDisplayScales, id: \.self) { scale in
-                        Button {
-                            controller.setDisplayScale(scale)
-                        } label: {
-                            HStack {
-                                Text(controller.displayScaleLabel(for: scale))
-                                if controller.displayScale == scale {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
+            if !usesWorkspaceRDPMenu {
+                HStack(spacing: 8) {
+                    Label("RDP", systemImage: "display")
+                    if let endpoint = settings.sessionEndpoint(for: connection) {
+                        Text(endpoint).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                     }
-                } label: {
-                    Label("\(controller.displayScale)%", systemImage: "textformat.size")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Change the size of text and controls in the remote Windows session")
-
-                Button { controller.sendCtrlAltDel() } label: { Label("Ctrl+Alt+Del", systemImage: "keyboard") }
-                    .labelStyle(.iconOnly).help("Send Ctrl+Alt+Del to Windows")
-                    .disabled(!controller.isRunning)
-
-                Button {
-                    controller.pasteFromMac()
-                } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
-                }
-                .disabled(!controller.isRunning || !connection.effectiveRDPClipboard)
-                .help(connection.effectiveRDPClipboard ? "Paste Mac text or copied Finder files into Windows" : "Enable clipboard and file transfers in this connection's settings before connecting")
-                if connection.effectiveRDPClipboard {
-                    Label("Clipboard shared", systemImage: "doc.on.clipboard").font(.caption2).foregroundStyle(.secondary)
-                }
-
-                Label(controller.compactStatus, systemImage: controller.statusIcon)
-                    .font(.caption)
-                    .foregroundStyle(controller.statusColor)
-
-                if let credentialSaveError = controller.credentialSaveError {
-                    Label("Credentials not saved", systemImage: "exclamationmark.triangle.fill")
+                    Spacer()
+                    Label(controller.compactStatus, systemImage: controller.statusIcon)
                         .font(.caption)
-                        .foregroundStyle(.orange)
-                        .help(credentialSaveError)
+                        .foregroundStyle(controller.statusColor)
+                    Menu("RDP Options") { options }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                 }
-
-                if controller.canDisconnect {
-                    Button("Disconnect", role: .destructive) {
-                        recoveryPending = false
-                        controller.stop()
-                    }
-                } else if controller.canReconnect {
-                    Button("Reconnect") {
-                        recoveryPending = false
-                        controller.reconnect()
-                    }
-                }
+                .controlSize(.small)
+                .padding(.horizontal, 10)
+                .frame(height: SessionTabBar.rowHeight)
+                .background(.bar)
+                Divider()
             }
-            .controlSize(.small)
-            .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(.bar)
-
-            Divider()
 
             ZStack {
                 Color.black
@@ -133,6 +68,9 @@ struct RDPSessionView: View {
             }
             .clipped()
         }
+        .onAppear { updateWorkspaceMenu() }
+        .onChange(of: usesWorkspaceRDPMenu) { updateWorkspaceMenu() }
+        .onChange(of: connection) { updateWorkspaceMenu() }
         .task {
             lifetime?.own("rdp") { [controller = controller] in controller.stop() }
             do {
@@ -150,6 +88,7 @@ struct RDPSessionView: View {
             }
         }
         .onDisappear {
+            lifetime?.clearRDPOptions(for: controller)
             if lifetime == nil { controller.stop() }
         }
         .onChange(of: recovery.suspended) { _, suspended in
@@ -158,6 +97,15 @@ struct RDPSessionView: View {
         .onChange(of: recovery.epoch) { _, _ in
             if recoveryPending, settings.recoverNetworkSessions { recoveryPending = false; controller.reconnect() }
         }
+    }
+
+    private var options: RDPSessionOptions {
+        RDPSessionOptions(controller: controller, connection: connection, recoveryPending: $recoveryPending)
+    }
+
+    private func updateWorkspaceMenu() {
+        if usesWorkspaceRDPMenu { lifetime?.showRDPOptions(options) }
+        else { lifetime?.clearRDPOptions(for: controller) }
     }
 
     private var dropOverlay: some View {
@@ -186,6 +134,64 @@ struct RDPSessionView: View {
             reconnect: controller.canReconnect ? { controller.reconnect() } : nil
         )
         .padding(30)
+    }
+}
+
+struct RDPSessionOptions: View {
+    @EnvironmentObject private var settings: AppSettings
+    @ObservedObject var controller: RDPSessionController
+    let connection: RemoteConnection
+    @Binding var recoveryPending: Bool
+
+    var body: some View {
+        Label("RDP · \(controller.compactStatus)", systemImage: controller.statusIcon)
+        if let endpoint = settings.sessionEndpoint(for: connection) { Text(endpoint) }
+        if !controller.viewportDescription.isEmpty { Text(controller.viewportDescription) }
+        if connection.effectiveRDPClipboard { Text("Clipboard shared") }
+        if let credentialSaveError = controller.credentialSaveError {
+            Label("Credentials not saved", systemImage: "exclamationmark.triangle")
+                .help(credentialSaveError)
+        }
+
+        Divider()
+        ConnectionCheckButton(connection: connection)
+        Button { controller.fitToScreen() } label: {
+            Label("Fit Screen", systemImage: "arrow.down.right.and.arrow.up.left")
+        }
+        .disabled(!controller.isRunning)
+
+        Menu("Interface Scale (\(controller.displayScale)%)") {
+            ForEach(RDPViewportSizing.supportedDisplayScales, id: \.self) { scale in
+                Button {
+                    controller.setDisplayScale(scale)
+                } label: {
+                    if controller.displayScale == scale {
+                        Label(controller.displayScaleLabel(for: scale), systemImage: "checkmark")
+                    } else {
+                        Text(controller.displayScaleLabel(for: scale))
+                    }
+                }
+            }
+        }
+        .help("Change the size of text and controls in the remote Windows session")
+
+        Button { controller.sendCtrlAltDel() } label: { Label("Ctrl+Alt+Del", systemImage: "keyboard") }
+            .disabled(!controller.isRunning)
+        Button { controller.pasteFromMac() } label: { Label("Paste from Mac", systemImage: "doc.on.clipboard") }
+            .disabled(!controller.isRunning || !connection.effectiveRDPClipboard)
+            .help(connection.effectiveRDPClipboard ? "Paste Mac text or copied Finder files into Windows" : "Enable clipboard and file transfers in this connection's settings before connecting")
+
+        if controller.canDisconnect {
+            Button("Disconnect", role: .destructive) {
+                recoveryPending = false
+                controller.stop()
+            }
+        } else if controller.canReconnect {
+            Button("Reconnect") {
+                recoveryPending = false
+                controller.reconnect()
+            }
+        }
     }
 }
 

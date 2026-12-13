@@ -4,17 +4,40 @@ import SwiftUI
 struct SessionWorkspaceView: View {
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var recovery: SessionRecovery
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var surfaces: SessionSurfaceStore
+    @State private var workspaceOrigin = CGPoint.zero
+
+    let sidebarVisible: Bool
+    let showSidebar: () -> Void
+    let isFullScreen: Bool
+    let toggleFullScreen: () -> Void
+    let checkForUpdates: () -> Void
+
+    private var tabBarEdge: Edge {
+        switch settings.sessionTabPosition {
+        case .top: .top
+        case .bottom: .bottom
+        case .left: .leading
+        case .right: .trailing
+        }
+    }
+
+    private var tabBarAlignment: Alignment {
+        switch tabBarEdge {
+        case .top: .top
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        }
+    }
 
     var body: some View {
+        let position = settings.sessionTabPosition
+        let extent: CGFloat = position.isVertical ? 184 : SessionTabBar.rowHeight
+        let hasDockedSessions = appState.tabs.contains { !appState.layout.detached.contains($0.id) }
         VStack(spacing: 0) {
-            if recovery.suspended {
-                Label("Network interrupted. Transfers require explicit Retry.", systemImage: "network.slash").font(.caption).padding(8)
-            }
-            SessionTabBar()
-            Divider()
-            if appState.tabs.contains(where: { !appState.layout.detached.contains($0.id) }) {
+            if hasDockedSessions {
                 GeometryReader { geometry in
                     let visible = appState.layout.visible(appState.tabs)
                     let split = visible.count > 1
@@ -26,7 +49,8 @@ struct SessionWorkspaceView: View {
                             // changing tabs must not resize a background SSH PTY.
                             let frame = appState.layout.panes.firstIndex(of: tab.id).map { metrics.paneFrame($0) }
                                 ?? CGRect(origin: .zero, size: geometry.size)
-                            SessionMount(store: surfaces, id: tab.id, visible: visible.contains(tab.id))
+                            SessionMount(store: surfaces, id: tab.id, visible: visible.contains(tab.id),
+                                         workspaceOrigin: workspaceOrigin)
                                 .frame(width: frame.width, height: frame.height)
                                 .clipped()
                                 .offset(x: frame.minX, y: frame.minY)
@@ -48,6 +72,11 @@ struct SessionWorkspaceView: View {
                         }
                     }
                 }
+                .onGeometryChange(for: CGPoint.self) { geometry in
+                    geometry.frame(in: .global).origin
+                } action: { origin in
+                    workspaceOrigin = origin
+                }
             } else {
                 ContentUnavailableView {
                     VStack(spacing: 12) {
@@ -59,7 +88,22 @@ struct SessionWorkspaceView: View {
                 } actions: {
                     if appState.selectedConnection != nil { Button("Open Selected Connection") { appState.openSelectedConnection() } }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(Edge.Set(tabBarEdge), extent)
+        .overlay(alignment: tabBarAlignment) {
+            SessionTabBar(
+                position: position,
+                sidebarVisible: sidebarVisible,
+                showSidebar: showSidebar,
+                isFullScreen: isFullScreen,
+                canEnterFullScreen: hasDockedSessions,
+                toggleFullScreen: toggleFullScreen,
+                checkForUpdates: checkForUpdates
+            )
+            .frame(width: position.isVertical ? extent : nil, height: position.isVertical ? nil : extent)
         }
         .onChange(of: appState.tabs) { _, _ in surfaces.sync() }
         .onChange(of: appState.selectedTabID) { _, _ in surfaces.sync() }

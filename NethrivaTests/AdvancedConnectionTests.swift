@@ -206,6 +206,82 @@ final class AdvancedConnectionTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
         XCTAssertThrowsError(try UpdateArchiveWriter.write(data, to: link, source: source))
     }
+
+    func testUpdateMatchesPublishedReleaseAndVerifiesArchiveBytes() throws {
+        let base = "https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.14.1/"
+        let name = "Nethriva-0.14.1-macOS-arm64.zip"
+        let data = Data("synthetic update content".utf8)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let asset = UpdateManifest.Asset(architecture: "arm64", url: base + name, sha256: digest, size: data.count)
+        let manifest = UpdateManifest(schema: 1, version: "0.14.1", assets: [asset])
+        let release = GitHubUpdateRelease(tag_name: "v0.14.1", draft: false, prerelease: false,
+                                          assets: [.init(name: name, browser_download_url: asset.url)])
+        XCTAssertEqual(try release.matchingAsset(in: manifest, architecture: "arm64"), asset)
+        XCTAssertThrowsError(try release.matchingAsset(in: manifest, architecture: "x86_64"))
+        XCTAssertNil(UpdateValidation.releaseAsset(base + name, tag: "v0.14.2", name: name))
+        XCTAssertNoThrow(try VerifiedUpdates.verifyArchive(data, asset: asset))
+        XCTAssertThrowsError(try VerifiedUpdates.verifyArchive(Data(repeating: 0, count: data.count), asset: asset))
+        XCTAssertThrowsError(try VerifiedUpdates.verifyArchive(data + Data([0]), asset: asset))
+    }
+
+    func testInstallerStagesSignedQuarantinedAppAndSwapsBundles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Nethriva-install-fixture-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let bundleID = "com.example.invalid.synthetic-update"
+        func run(_ tool: String, _ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: tool)
+            process.arguments = arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else {
+                XCTFail("\(tool) could not build the local signed fixture")
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+        func fixture(in parent: URL, version: String) throws -> URL {
+            let app = parent.appendingPathComponent("Nethriva.app", isDirectory: true)
+            let executable = app.appendingPathComponent("Contents/MacOS/Synthetic")
+            try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: executable)
+            let info = ["CFBundleIdentifier": bundleID, "CFBundleExecutable": "Synthetic",
+                        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "CFBundleVersion": "1"]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: app.appendingPathComponent("Contents/Info.plist"))
+            try run("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
+            return app
+        }
+        func version(at app: URL) throws -> String? {
+            let data = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+            let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String]
+            return info?["CFBundleShortVersionString"]
+        }
+        let current = try fixture(in: root, version: "0.14.0")
+        let newApp = try fixture(in: root.appendingPathComponent("new"), version: "0.14.1")
+        let zip = root.appendingPathComponent("fixture.zip")
+        try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", newApp.path, zip.path])
+        let archive = try Data(contentsOf: zip)
+        let source = try XCTUnwrap(URL(string: "https://github.com/vitalii-sharapov/Nethriva/releases/download/v0.14.1/Nethriva-0.14.1-macOS-arm64.zip"))
+        XCTAssertThrowsError(try PreparedAppUpdate(archive: archive, source: source, target: current, bundleID: bundleID,
+                                                   installedVersion: "0.14.0", version: "0.14.2"))
+        XCTAssertEqual(try version(at: current), "0.14.0")
+        let prepared = try PreparedAppUpdate(archive: archive, source: source, target: current, bundleID: bundleID,
+                                             installedVersion: "0.14.0", version: "0.14.1")
+        XCTAssertEqual(try version(at: current), "0.14.0")
+        try prepared.install()
+        XCTAssertEqual(try version(at: current), "0.14.1")
+        let properties = try (current as NSURL).resourceValues(forKeys: [.quarantinePropertiesKey])
+        XCTAssertNotNil(properties[.quarantinePropertiesKey])
+        let staging = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let backup = try XCTUnwrap(staging.first { $0.lastPathComponent.hasPrefix(".Nethriva-update-") })
+        XCTAssertEqual(try version(at: backup.appendingPathComponent("extracted/Nethriva.app")), "0.14.0")
+        XCTAssertThrowsError(try prepared.install())
+    }
+
     func testVMwareSnapshotTreeAndDetailsWithNamespacePrefixes() throws {
         let xml = """
         <RetrievePropertiesExResponse><returnval><objects><obj>vm-1</obj>

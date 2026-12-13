@@ -72,7 +72,7 @@ int main(void)
     assert(create(&gfx,1,8193,16)!=CHANNEL_RC_OK);
     assert(create(&gfx,1,16,0)!=CHANNEL_RC_OK);assert(calls==before);
     assert(create(&gfx,1,8192,8192)==CHANNEL_RC_OK);
-    assert(bytes_live==(8192ull*4+16)*8192);before=calls;
+    assert(bytes_live==(8192ull*4+64)*(8192+4));before=calls;
     assert(create(&gfx,1,8192,8192)!=CHANNEL_RC_OK);assert(calls==before);
     assert(create(&gfx,2,8192,8192)!=CHANNEL_RC_OK);assert(calls==before);
     remove_surface(&gfx,1);assert(bytes_live==0);

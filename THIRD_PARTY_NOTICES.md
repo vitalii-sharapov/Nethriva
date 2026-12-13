@@ -6,7 +6,7 @@ Nethriva incorporates third-party open-source software. Each component remains s
 
 The exact dependency versions and source locations are recorded in `Nethriva.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
 
-- SwiftTerm 1.99.3
+- SwiftTerm 1.99.6
 - Swift Argument Parser 1.8.2
 - Resolved transitive Swift PNG 4.5.2 and h 1.0.1 (Apache-2.0; portable graphics dependencies, not linked by the current macOS renderer)
 
@@ -14,9 +14,9 @@ Xcode retrieves the corresponding license files with each package source checkou
 
 ## Bundled RDP runtime
 
-The current native bundle uses FreeRDP/WinPR 3.33.1 and OpenSSL 4.1.0, rebuilt from pinned source archives. `scripts/native-runtime.lock.json` records exact source URLs and SHA-256 values; the bundle contains `SBOM.cdx.json` and `PROVENANCE.json`. The recorded downstream patch bounds GFX surfaces to 8,192 pixels per dimension, 256 surfaces and 512 MiB aggregate allocation per GFX session. The obsolete SDL diagnostic-label patch is no longer applied because 3.33.1 already has the correct version guard. Patch hashes are included in provenance. `scripts/build-native-runtime.py` builds a staged candidate without replacing source resources or installing an app.
+The current native bundle uses FreeRDP/WinPR 3.34.2 and OpenSSL 4.1.1, rebuilt from pinned source archives. `scripts/native-runtime.lock.json` records source URLs and SHA-256 hashes. The bundle includes a component inventory and build provenance in `SBOM.cdx.json` and `PROVENANCE.json`. The recorded downstream patch bounds GFX surfaces to 8,192 pixels per dimension, 256 surfaces and 512 MiB aggregate allocation per GFX session, including allocator padding. `scripts/build-native-runtime.py` builds the bundle in a temporary directory.
 
-Supporting native components are SDL 3.4.20, SDL_ttf 3.2.2, FreeType 2.15.0, FDK-AAC 3.0.0, OpenH264 2.7.0, Opus 1.6.1, zlib 1.4, libusb 1.0.30, json-c 0.19 and uriparser 1.0.3. The matching LGPL libusb license and source-rebuild information are included; compatible modified dynamically linked components may be substituted and debugged under their applicable licenses. Native source downloads are checked against pinned hashes; detached upstream PGP signatures were not locally verified.
+Supporting native components are SDL 3.4.22, SDL_ttf 3.2.2, FreeType 2.15.0, FDK-AAC 3.0.0, OpenH264 2.7.0, Opus 1.6.1, zlib 1.4, libusb 1.0.30, json-c 0.19 and uriparser 1.0.3. The bundle includes the LGPL libusb license and source-rebuild information. Compatible modified dynamically linked components may be substituted and debugged under their applicable licenses. Native source downloads are verified against pinned SHA-256 hashes.
 
 The application bundle includes FreeRDP and supporting libraries. Their redistributable license and notice files are included under:
 

@@ -11,6 +11,14 @@ struct NethrivaSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: $settings.appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Session tab bar position", selection: $settings.sessionTabPosition) {
+                    ForEach(SessionTabPosition.allCases) { Text($0.title).tag($0) }
+                }
+            }
             Section("Privacy Lock") {
                 Button("Lock & Disconnect Sessions Now") { privacy.lock() }
                 Toggle("Lock when Mac sleeps or its screen locks", isOn: $privacy.lockOnSleep)

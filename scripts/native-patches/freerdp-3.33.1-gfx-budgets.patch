@@ -11,7 +11,7 @@
 +#define NETHRIVA_GFX_MAX_SURFACES 256u
 +#define NETHRIVA_GFX_MAX_SESSION_BYTES (512ull * 1024 * 1024)
 +#define NETHRIVA_GFX_MAX_SURFACE_BYTES \
-+	((NETHRIVA_GFX_MAX_DIMENSION * 4ull + 16) * NETHRIVA_GFX_MAX_DIMENSION)
++	((NETHRIVA_GFX_MAX_DIMENSION * 4ull + 64) * (NETHRIVA_GFX_MAX_DIMENSION + 4))
 +
 +static UINT nethriva_gdi_check_surface_budget(RdpgfxClientContext* context, UINT16 surfaceId,
 +                                               UINT32 scanline, UINT32 height)
@@ -32,7 +32,7 @@
 +		if (ids[index] == surfaceId) { result = ERROR_INVALID_DATA; goto done; }
 +		const gdiGfxSurface* existing = context->GetSurfaceData(context, ids[index]);
 +		if (!existing) continue;
-+		const UINT64 bytes = 1ull * existing->scanline * existing->height;
++		const UINT64 bytes = 1ull * existing->scanline * (existing->height + 4ull);
 +		if (bytes > NETHRIVA_GFX_MAX_SESSION_BYTES - total) goto done;
 +		total += bytes;
 +	}
@@ -60,19 +60,19 @@
  	surface = (gdiGfxSurface*)calloc(1, sizeof(gdiGfxSurface));
  
  	if (!surface)
-@@ -1378,6 +1424,14 @@
- 	/* Align to multiples of 16, but also add additional 16 bytes so SIMD implementations do not
- 	 * accidentally read out of bound */
- 	surface->scanline = gfx_align_scanline(surface->width * 4UL, 16) + 16ul;
+@@ -1618,6 +1664,14 @@
+ 	 * accidentally read out of bound.
+ 	 * Also add 4 extra lines for the same reason */
+ 	surface->scanline = gfx_align_scanline(surface->width * 4UL, 16) + 64ul;
 +	const UINT budget = nethriva_gdi_check_surface_budget(
-+	    context, surface->surfaceId, surface->scanline, surface->height);
++	    context, surface->surfaceId, surface->scanline, surface->height + 4u);
 +	if (budget != CHANNEL_RC_OK)
 +	{
 +		free(surface);
 +		rc = budget;
 +		goto fail;
 +	}
- 	surface->data = (BYTE*)winpr_aligned_calloc(surface->scanline, surface->height, 16);
+ 	surface->data = (BYTE*)winpr_aligned_calloc(surface->scanline, surface->height + 4ull, 16);
  
  	if (!surface->data)
 @@ -1392,6 +1446,12 @@
